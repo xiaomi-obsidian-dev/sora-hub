@@ -19,12 +19,30 @@ const INFO = {
 };
 
 const ICON = {
+  Home: 'M3 10.5 12 3l9 7.5V20a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z',
   info: 'M12 3a9 9 0 1 1 0 18a9 9 0 1 1 0-18M12 11v5M12 7.5v.01',
   About: 'M12 3a9 9 0 1 1 0 18a9 9 0 1 1 0-18M12 11v5M12 7.5v.01',
   image: 'M6 4h12a3 3 0 0 1 3 3v10a3 3 0 0 1-3 3H6a3 3 0 0 1-3-3V7a3 3 0 0 1 3-3zM9 8a2 2 0 1 1 0 4a2 2 0 1 1 0-4M21 16l-5-5-9 9',
   send: 'M21 4 3 11l6 2 2 6 3-4 5 4z',
   code: 'm8 7-5 5 5 5M16 7l5 5-5 5'
 };
+
+const MOD = '/data/adb/modules/sora_hub';
+let seq = 0;
+function sh(cmd) {
+  return new Promise((res) => {
+    if (!window.ksu) { res({ errno: -1, stdout: '', stderr: 'no ksu' }); return; }
+    const n = 'sorahub_cb_' + Date.now() + '_' + seq++;
+    window[n] = (errno, stdout, stderr) => { delete window[n]; res({ errno, stdout: stdout || '', stderr: stderr || '' }); };
+    try { ksu.exec(cmd, '{}', n); } catch (e) { delete window[n]; res({ errno: -1, stdout: '', stderr: String(e) }); }
+  });
+}
+function hub(args) { return sh('sh ' + MOD + '/sorahub.sh ' + args); }
+function parseKV(t) {
+  const o = {};
+  t.split('\n').forEach((l) => { const i = l.indexOf('='); if (i > 0) o[l.slice(0, i)] = l.slice(i + 1).trim(); });
+  return o;
+}
 
 const store = {
   get() { try { return JSON.parse(localStorage.getItem('sorahub') || '{}'); } catch (e) { return {}; } },
@@ -144,6 +162,7 @@ function render() {
 
 function goTab(i) {
   if (i === S.tab) return;
+  if (TABS[S.tab].leave) TABS[S.tab].leave();
   S.tab = i;
   const pill = document.querySelector('#pill i');
   if (pill) pill.style.transform = 'translateX(' + i * 100 + '%)';
@@ -221,11 +240,94 @@ function aboutAfter() {
   }
 }
 
+
+const HOME = { hist: [], timer: null, last: null };
+const num = (v) => (v === undefined || v === '' || isNaN(+v)) ? null : +v;
+const dash = '\u2014';
+
+function homeView() {
+  return '<section class="cd"><div style="display: flex; align-items: center; gap: 18px">' +
+    '<svg width="120" height="120" viewBox="0 0 124 124" role="img" aria-labelledby="h-cap"><circle cx="62" cy="62" r="52" fill="none" stroke-width="12" style="stroke: var(--ln)"></circle>' +
+    '<circle id="h-ring" cx="62" cy="62" r="52" fill="none" stroke-width="12" stroke-linecap="round" stroke-dasharray="0 326.7" stroke-opacity="0" transform="rotate(-90 62 62)" style="stroke: var(--ac); transition: stroke-dasharray .6s"></circle>' +
+    '<text id="h-cap" x="62" y="62" text-anchor="middle" font-size="28" font-weight="600" style="fill: var(--tx); font-family: var(--hf)">' + dash + '</text>' +
+    '<text id="h-st" x="62" y="82" text-anchor="middle" font-size="12" style="fill: var(--mu); font-family: var(--bf)"></text></svg>' +
+    '<div style="display: flex; flex-direction: column; gap: 6px; min-width: 0"><span class="mu xs" id="h-plabel">Battery power</span>' +
+    '<span class="big"><span id="h-w">' + dash + '</span><span class="mu" style="font-size: 20px"> W</span></span>' +
+    '<span class="mu sm" id="h-va">' + dash + '</span><span class="chip warn" id="h-cap-chip" style="align-self: flex-start" hidden></span></div></div>' +
+    '<svg width="100%" height="44" viewBox="0 0 300 44" preserveAspectRatio="none" aria-hidden="true" style="display: block; margin-top: 14px"><path id="h-spark" d="" fill="none" stroke-width="2.5" stroke-linejoin="round" stroke-linecap="round" style="stroke: var(--ac)"></path></svg>' +
+    '<div class="mu" style="display: flex; justify-content: space-between; font-size: 11px; margin-top: 4px"><span>2 min ago</span><span>now</span></div></section>' +
+    '<section class="cd"><div class="hrow"><h2 class="h2">CPU</h2><span class="chip" id="h-ctemp">' + dash + '</span></div>' +
+    '<div id="h-cores" style="display: grid; grid-template-columns: repeat(8, minmax(0, 1fr)); gap: 6px; align-items: end; height: 64px; margin-top: 14px"></div>' +
+    '<div class="grid2" id="h-clusters" style="margin-top: 14px"></div></section>' +
+    '<div class="grid2"><section class="cd" style="border-radius: 24px; padding: 18px"><div class="mu xs">GPU</div><div class="mid" style="margin-top: 6px"><span id="h-gpu">' + dash + '</span><span class="mu" style="font-size: 13px"> MHz</span></div>' +
+    '<div style="height: 8px; border-radius: 4px; background: var(--ln); margin-top: 12px"><div id="h-gbar" style="width: 0; height: 100%; border-radius: 4px; background: var(--ac); transition: width .6s"></div></div></section>' +
+    '<section class="cd" style="border-radius: 24px; padding: 18px"><div class="mu xs">Memory</div><div class="mid" style="margin-top: 6px"><span id="h-mem">' + dash + '</span><span class="mu" style="font-size: 13px" id="h-memt"></span></div>' +
+    '<div style="height: 8px; border-radius: 4px; background: var(--ln); margin-top: 12px"><div id="h-mbar" style="width: 0; height: 100%; border-radius: 4px; background: var(--ac); transition: width .6s"></div></div>' +
+    '<div class="mu xs" id="h-zram" style="margin-top: 8px"></div></section></div>';
+}
+
+function setText(id, t) { const e = document.getElementById(id); if (e) e.textContent = t; }
+
+function homeUpdate(d) {
+  if (!document.getElementById('h-ring')) return;
+  const cap = num(d.cap), uv = num(d.uv), ua = num(d.ua), bt = num(d.btemp);
+  if (cap !== null) {
+    document.getElementById('h-ring').setAttribute('stroke-dasharray', (326.7 * cap / 100).toFixed(1) + ' 326.7');
+    document.getElementById('h-ring').setAttribute('stroke-opacity', cap > 0 ? '1' : '0');
+    setText('h-cap', cap + '%');
+  }
+  const charging = /charging/i.test(d.status || '') && !/dis/i.test(d.status || '');
+  setText('h-st', charging ? 'charging' : (d.status || '').toLowerCase());
+  setText('h-plabel', charging ? 'Charging power' : 'Battery power');
+  const w = uv !== null && ua !== null ? Math.abs(uv * ua) / 1e12 : null;
+  setText('h-w', w === null ? dash : w.toFixed(1));
+  setText('h-va', [uv !== null ? (uv / 1e6).toFixed(2) + ' V' : null, ua !== null ? (Math.abs(ua) / 1e6).toFixed(2) + ' A' : null, bt !== null ? (bt / 10).toFixed(1) + ' \u00B0C' : null].filter(Boolean).join(' \u00B7 ') || dash);
+  const tl = num(d.tlevel), tm = num(d.tmax), chip = document.getElementById('h-cap-chip');
+  chip.hidden = !(tl > 0);
+  if (tl > 0) chip.textContent = 'Thermal cap ' + tl + (tm ? ' / ' + tm : '');
+  if (w !== null) { HOME.hist.push(w); if (HOME.hist.length > 60) HOME.hist.shift(); }
+  const mx = Math.max(1, ...HOME.hist);
+  document.getElementById('h-spark').setAttribute('d', HOME.hist.map((v, i) => (i ? 'L' : 'M') + (i * 300 / 59).toFixed(1) + ' ' + (40 - v / mx * 36).toFixed(1)).join(' '));
+  const ct = num(d.ctemp);
+  setText('h-ctemp', ct ? (ct / 1000).toFixed(0) + ' \u00B0C' : dash);
+  const pols = Object.keys(d).filter((k) => /^policy\d+$/.test(k)).sort((a, b) => +a.slice(6) - +b.slice(6)).map((k) => { const [cpus, max] = d[k].split('|'); return { cpus: cpus.trim().split(/\s+/).map(Number), max: +max }; });
+  const maxOf = (c) => (pols.find((p) => p.cpus.includes(c)) || { max: 0 }).max;
+  const cores = Object.keys(d).filter((k) => /^f\d+$/.test(k)).map((k) => +k.slice(1)).sort((a, b) => a - b);
+  document.getElementById('h-cores').innerHTML = cores.map((c) => { const f = num(d['f' + c]) || 0, m = maxOf(c) || 1; return '<div title="CPU ' + c + '" style="height: ' + Math.max(6, Math.round(f / m * 100)) + '%; border-radius: 8px; background: var(--ac); opacity: ' + (pols.length > 1 && pols[pols.length - 1].cpus.includes(c) ? 1 : 0.6) + '; transition: height .6s"></div>'; }).join('');
+  document.getElementById('h-clusters').innerHTML = pols.map((p, i) => { const avg = p.cpus.reduce((a, c) => a + (num(d['f' + c]) || 0), 0) / p.cpus.length; return '<div><div class="mu xs">' + p.cpus.length + ' \u00D7 ' + (i === pols.length - 1 && pols.length > 1 ? 'big' : 'little') + ' cores</div><div style="font: 600 18px var(--hf); margin-top: 2px' + (i === pols.length - 1 && pols.length > 1 ? '; color: var(--ac)' : '') + '">' + (avg / 1e6).toFixed(2) + ' GHz</div></div>'; }).join('');
+  const g = (d.gpu || '').split(/\s+/), gl = (d.gload || '').split(/\s+/);
+  setText('h-gpu', g[1] ? Math.round(+g[1] / 1000) : dash);
+  document.getElementById('h-gbar').style.width = (num(gl[0]) || 0) + '%';
+  const mt = num(d.MemTotal), ma = num(d.MemAvailable), st = num(d.SwapTotal), sf = num(d.SwapFree);
+  if (mt) {
+    setText('h-mem', ((mt - ma) / 1048576).toFixed(1));
+    setText('h-memt', ' / ' + (mt / 1048576).toFixed(1) + ' GB');
+    document.getElementById('h-mbar').style.width = Math.round((mt - ma) / mt * 100) + '%';
+  }
+  setText('h-zram', st ? 'zRAM ' + ((st - sf) / 1048576).toFixed(1) + ' / ' + (st / 1048576).toFixed(1) + ' GB' : '');
+}
+
+function homePoll() {
+  hub('stats').then((r) => { if (r.errno === 0) { HOME.last = parseKV(r.stdout); homeUpdate(HOME.last); } });
+}
+
+function homeStart() {
+  if (HOME.last) homeUpdate(HOME.last);
+  homePoll();
+  clearInterval(HOME.timer);
+  HOME.timer = setInterval(() => { if (!document.hidden) homePoll(); }, 2000);
+}
+
+function homeStop() { clearInterval(HOME.timer); HOME.timer = null; }
+
+TABS.push({ name: 'Home', title: 'Sora <span class="ac">Hub</span>', icon: ICON.Home, view: homeView, after: homeStart, leave: homeStop });
+
 TABS.push({ name: 'About', icon: ICON.About, view: aboutView, after: aboutAfter });
 
 function boot() {
   const chip = document.getElementById('root-chip');
   if (!window.ksu) { chip.textContent = 'Open in KernelSU'; chip.className = 'chip warn'; }
+  else sh('id -u').then((r) => { if (r.stdout.trim() !== '0') { chip.textContent = 'No root'; chip.className = 'chip warn'; } });
   if (!THEMES[S.theme]) S.theme = 'Dusk';
   applyTheme();
   render();
