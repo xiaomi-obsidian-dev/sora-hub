@@ -9,6 +9,9 @@ USB=$R/sys/class/power_supply/usb
 GED=$R/sys/kernel/ged/hal
 BLK=$R/sys/block
 RA_OK="128 256 512 1024 2048"
+Z=$BLK/zram0
+ZDEV=${ZDEV:-/dev/block/zram0}
+VM=$R/proc/sys/vm
 
 rd() {
 	[ -r "$1" ] && head -n 1 "$1" 2>/dev/null
@@ -77,6 +80,29 @@ get() {
 		kv "io.$d" "$(rd $q/scheduler)"
 		kv "ra.$d" "$(rd $q/read_ahead_kb)"
 	done
+	if [ -r "$Z/comp_algorithm" ]; then
+		kv zalg "$(rd $Z/comp_algorithm)"
+		kv zsize "$(rd $Z/disksize)"
+	fi
+	kv swap "$(rd $VM/swappiness)"
+	kv memkb "$(awk '/^MemTotal:/ { print $2 }' $R/proc/meminfo 2>/dev/null)"
+}
+
+zram_set() {
+	alg=${1%.*}
+	gb=${1##*.}
+	case "$gb" in ''|*[!0-9]*) return 1 ;; esac
+	mem=$(awk '/^MemTotal:/ { print $2 }' $R/proc/meminfo 2>/dev/null)
+	[ "$gb" -ge 1 ] && [ $((gb * 1048576)) -le "$((mem + 1048576))" ] || return 1
+	inlist "$alg" "$(tr -d '[]' < $Z/comp_algorithm)" || return 1
+	if grep -q "^$ZDEV " $R/proc/swaps 2>/dev/null; then
+		swapoff "$ZDEV" || return 1
+	fi
+	wr $Z/reset 1
+	wr $Z/comp_algorithm "$alg" || return 1
+	wr $Z/disksize "$((gb * 1073741824))" || return 1
+	mkswap "$ZDEV" >/dev/null 2>&1 || return 1
+	swapon "$ZDEV" 2>/dev/null || return 1
 }
 
 io_all() {
@@ -127,6 +153,15 @@ set1() {
 	ra)
 		inlist "$v" "$RA_OK" || return 1
 		io_all ra "$v"
+		;;
+	zram)
+		[ -r "$Z/comp_algorithm" ] || return 1
+		zram_set "$v"
+		;;
+	swap)
+		case "$v" in ''|*[!0-9]*) return 1 ;; esac
+		[ "$v" -le 200 ] || return 1
+		wr $VM/swappiness "$v"
 		;;
 	*)
 		return 1

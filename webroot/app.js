@@ -16,6 +16,9 @@ const INFO = {
   profile: ['Profiles', 'Sets the CPU limits in one tap. Battery caps the top speeds to save power and heat. Balanced restores the full range. Speed also raises the lowest speed so the phone never ramps down too far.'],
   io: ['I/O scheduler', 'Decides the order of storage reads and writes. mq-deadline is the default and a safe choice. kyber can stay smoother under heavy load. none skips scheduling and is for testing.'],
   ra: ['Read-ahead', 'How much extra data is read from storage ahead of time. Bigger helps loading big files and games; smaller saves memory.'],
+  zalg: ['zRAM compression', 'zRAM keeps idle app memory compressed in RAM instead of closing the app. This picks how it is squeezed. Changing it or the size briefly empties zRAM, so it can take a few seconds.'],
+  zs: ['zRAM size', 'The most memory zRAM may hold before compressing. Bigger keeps more apps in the background. Applying it briefly empties zRAM.'],
+  swap: ['Swappiness', 'How eagerly Android moves idle app memory into compressed zRAM. Higher keeps more apps open in the background. Lower can feel snappier but apps reload more often.'],
   gov: ['CPU governor', 'Decides how fast the CPU runs from moment to moment. Tap each option to read what it does. Applied to every core.'],
   cpumax: ['Highest speed', 'The fastest this group of cores may run. Lower saves battery and heat, but heavy apps and games get slower.'],
   bg: ['Custom background', 'Pick any photo or wallpaper. Sora Hub scales it to cover the whole screen on any phone, centred and never stretched. Cards turn see-through so the picture shows behind them.'],
@@ -229,6 +232,12 @@ const IOS = {
   none: ['No sorting; requests go straight to the storage chip, which has its own queue.', 'Benchmarks and testing.']
 };
 const RA = [128, 256, 512, 1024, 2048];
+const ZALGS = {
+  lz4: ['Fastest to compress and decompress, but saves a little less memory.', 'Quick app switching.'],
+  'lzo-rle': ['Slightly better compression than lz4 and a little slower.', 'A safe all-rounder.'],
+  lzo: ['The older form of lzo-rle. Same compression, slightly slower.', 'Comparing against older kernels.'],
+  zstd: ['Squeezes the most into zRAM but uses more CPU.', 'Keeping many apps open.']
+};
 const TUNE = { cfg: null, busy: false };
 
 function firstDev(c, pre) {
@@ -281,6 +290,17 @@ function nearest(f, target) {
   return f.reduce((a, b) => Math.abs(b - target) < Math.abs(a - target) ? b : a, f[0]);
 }
 
+function zState(c) {
+  if (!c.zalg) return null;
+  const m = c.zalg.match(/\[([^\]]+)\]/);
+  return { cur: m ? m[1] : c.zalg.trim(), list: c.zalg.replace(/[[\]]/g, '').split(/\s+/).filter(Boolean), gb: Math.round((num(c.zsize) || 0) / 1073741824), maxGb: Math.max(1, Math.floor((num(c.memkb) || 0) / 1048576)) };
+}
+
+function zramApply(alg, gb) {
+  toast('Rebuilding zRAM\u2026');
+  return setHub([['zram', alg + '.' + gb]]).then(() => tuneLoad()).then(render);
+}
+
 function tuneView() {
   const c = TUNE.cfg;
   if (!c) return '<section class="cd"><div class="mu">Reading current settings\u2026</div></section>';
@@ -308,6 +328,14 @@ function tuneView() {
     out += '<section class="cd stack"><h2 class="h2">Storage</h2>' + choiceGroup('io', 'I/O scheduler', io.list.map((g) => [g].concat(IOS[g] || ['', ''])), io.cur) +
       sliderRow('ra', 'Read-ahead', 0, RA.length - 1, 1, ri < 0 ? 0 : ri, (x) => RA[x] + ' KB') + '</section>';
   }
+  const z = zState(c), sw = num(c.swap);
+  if (z || sw !== null) {
+    out += '<section class="cd stack"><h2 class="h2">Memory</h2>';
+    if (z) out += choiceGroup('zalg', 'zRAM compression', z.list.map((g) => [g].concat(ZALGS[g] || ['', ''])), z.cur) +
+      sliderRow('zs', 'zRAM size', 1, z.maxGb, 1, Math.min(z.maxGb, Math.max(1, z.gb)), (x) => x + ' GB');
+    if (sw !== null) out += sliderRow('swap', 'Swappiness', 0, 200, 10, sw, String);
+    out += '</section>';
+  }
   return out;
 }
 
@@ -318,6 +346,8 @@ function tuneAfter() {
     const f = freqsOf(c, n), sl = SLIDE['cpumax' + n];
     if (sl) sl.done = (x) => setHub([['max.' + n, f[x]]]).then(() => tuneLoad()).then(render);
   });
+  if (SLIDE.zs) SLIDE.zs.done = (x) => zramApply(zState(c).cur, x);
+  if (SLIDE.swap) SLIDE.swap.done = (x) => setHub([['swap', x]]).then(() => tuneLoad()).then(render);
   if (SLIDE.ra) SLIDE.ra.done = (x) => setHub([['ra', RA[x]]]).then(() => tuneLoad()).then(render);
 }
 
@@ -325,6 +355,7 @@ ACT.pick = (el) => {
   const k = el.dataset.k, v = el.dataset.v, c = TUNE.cfg;
   if (!c) return;
   if (k === 'gov') setHub(policies(c).map((n) => ['gov.' + n, v])).then(() => tuneLoad()).then(render);
+  if (k === 'zalg') { const z = zState(c); if (z && v !== z.cur) zramApply(v, Math.min(z.maxGb, Math.max(1, z.gb))); }
   if (k === 'io') setHub([['io', v]]).then(() => tuneLoad()).then(render);
 };
 
