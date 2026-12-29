@@ -13,6 +13,7 @@ typedef unsigned long size_t;
 #define NR_IOCTL 29
 #define NR_CLOSE 57
 #define NR_WRITE 64
+#define NR_EXECVE 221
 #define NR_EXIT 93
 #define NR_REBOOT 142
 
@@ -73,6 +74,7 @@ struct app_profile {
 	};
 };
 
+#define IOCTL_GRANT_ROOT IOC(0, 1, 0)
 #define IOCTL_GET_INFO IOC(IOC_R, 2, sizeof(struct info))
 #define IOCTL_GET_ALLOW_LIST IOC(IOC_R | IOC_W, 6, sizeof(struct allow_list))
 #define IOCTL_SET_APP_PROFILE IOC(IOC_W, 12, 0)
@@ -205,7 +207,7 @@ static int set(int fd, const char *uid, const char *pkg, const char *on)
 	return sys(NR_IOCTL, fd, IOCTL_SET_APP_PROFILE, (long)&p, 0) < 0;
 }
 
-static int run(int argc, char **argv)
+static int run(int argc, char **argv, char **envp)
 {
 	int fd, r;
 	if (argc < 2)
@@ -214,6 +216,14 @@ static int run(int argc, char **argv)
 	if (fd < 0) {
 		out("none\n");
 		return 3;
+	}
+	if (same(argv[1], "sh")) {
+		r = sys(NR_IOCTL, fd, IOCTL_GRANT_ROOT, 0, 0) < 0;
+		sys(NR_CLOSE, fd, 0, 0, 0);
+		if (r)
+			return 4;
+		sys(NR_EXECVE, (long)"/system/bin/sh", (long)(argv + 1), (long)envp, 0);
+		return 5;
 	}
 	if (same(argv[1], "info"))
 		r = info(fd);
@@ -230,7 +240,8 @@ static int run(int argc, char **argv)
 __attribute__((used)) void start(long *sp)
 {
 	int argc = (int)sp[0];
-	sys(NR_EXIT, run(argc, (char **)(sp + 1)), 0, 0, 0);
+	char **argv = (char **)(sp + 1);
+	sys(NR_EXIT, run(argc, argv, argv + argc + 1), 0, 0, 0);
 	for (;;)
 		;
 }

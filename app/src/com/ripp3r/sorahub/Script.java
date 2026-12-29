@@ -36,6 +36,7 @@ final class Script {
     }
 
     static void install(Context ctx) {
+        ctlPath = new File(ctx.getApplicationInfo().nativeLibraryDir, "libsoractl.so").getAbsolutePath();
         File dst = new File(ctx.getFilesDir(), "sorahub.sh");
         File tmp = new File(ctx.getFilesDir(), "sorahub.sh.tmp");
         try (InputStream in = ctx.getAssets().open("sorahub.sh");
@@ -50,7 +51,24 @@ final class Script {
         }
     }
 
+    private static volatile String ctlPath;
+    private static volatile Boolean ctlRoot;
+
+    private static boolean ctlWorks() throws IOException {
+        Boolean ok = ctlRoot;
+        if (ok == null) {
+            String ctl = ctlPath;
+            ok = ctl != null && new File(ctl).canExecute()
+                    && collect(new ProcessBuilder(ctl, "sh", "-c", "id -u").start()).out.trim().equals("0");
+            ctlRoot = ok;
+        }
+        return ok;
+    }
+
     private static Process start(String cmd) throws IOException {
+        if (ctlWorks()) {
+            return new ProcessBuilder(ctlPath, "sh", "-c", cmd).start();
+        }
         try {
             return new ProcessBuilder("su", "-c", cmd).start();
         } catch (IOException e) {
