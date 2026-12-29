@@ -25,6 +25,7 @@ public class BootReceiver extends BroadcastReceiver {
         PendingResult done = goAsync();
         new Thread(() -> {
             try {
+                Script.installKsud(ctx);
                 Script.run("sh " + sh.getAbsolutePath() + " boot");
             } finally {
                 done.finish();

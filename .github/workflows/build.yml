@@ -17,6 +17,9 @@ jobs:
       HAVE_KEY: ${{ secrets.SORAHUB_KEYSTORE_B64 != '' }}
     steps:
       - uses: actions/checkout@v4
+        with:
+          submodules: true
+          fetch-depth: 0
 
       - uses: actions/setup-java@v4
         with:
@@ -35,6 +38,10 @@ jobs:
       - name: Install Android SDK parts
         if: env.HAVE_KEY == 'true'
         run: yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-34" "build-tools;36.0.0" > /dev/null
+
+      - name: Install Rust Android target
+        if: env.HAVE_KEY == 'true'
+        run: rustup target add aarch64-linux-android
 
       - name: Build app
         if: env.HAVE_KEY == 'true'

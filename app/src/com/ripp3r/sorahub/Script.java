@@ -65,6 +65,11 @@ final class Script {
         return ok;
     }
 
+    static void installKsud(Context ctx) {
+        String k = new File(ctx.getApplicationInfo().nativeLibraryDir, "libksud.so").getAbsolutePath();
+        run("[ \"$(/data/adb/ksud -V 2>/dev/null)\" = \"$(" + k + " -V)\" ] || " + k + " install");
+    }
+
     private static Process start(String cmd) throws IOException {
         if (ctlWorks()) {
             return new ProcessBuilder(ctlPath, "sh", "-c", cmd).start();

@@ -32,14 +32,19 @@ Module zip:
     ./build.sh
 
 Standalone app. It needs a JDK (17 or newer), the Android SDK with
-`platforms;android-34` and a recent `build-tools`, and the Android NDK:
+`platforms;android-34` and a recent `build-tools`, the Android NDK, and Rust
+with the `aarch64-linux-android` target (`rustup target add
+aarch64-linux-android`) for building ksud from the KernelSU submodule:
+
+    git submodule update --init
 
     export ANDROID_HOME=/path/to/android-sdk
     export ANDROID_NDK_HOME=/path/to/android-ndk
     SORAHUB_KEYSTORE=/path/sorahub.jks SORAHUB_KEYPASS=/path/sorahub.pass ./app/build.sh
 
 Each tool path can also be set on its own (`BUILD_TOOLS`, `ANDROID_JAR`,
-`D8_JAR`, `SIGNER_JAR`, `CLANG`), see `app/build.sh`.
+`D8_JAR`, `SIGNER_JAR`, `CLANG`), and `KSUD` can point at a ksud binary built
+elsewhere, see `app/build.sh`.
 
 The app must be signed with APK Signature Scheme v2 only, using the release
 key the kernel trusts. KernelSU rejects other signing blocks and certificates
@@ -66,10 +71,17 @@ talks to, and what was taken from each:
     numbers were written to match KernelSU's userspace interface headers
     (`uapi/supercall.h`, `uapi/app_profile.h`, GPL-2.0 WITH
     Linux-syscall-note) and were checked against them.
-    No KernelSU code is copied into this repository.
+    No KernelSU code is copied into the Sora Hub sources.
   - The way the kernel recognises its manager (package name plus the v2
     signing certificate) is KernelSU's. The Sora kernel adds Sora Hub as a
     second trusted manager in its own tree.
+  - ksud, KernelSU's userspace daemon (GPL-3.0), is bundled in the app as
+    `libksud.so`. It is built unmodified from the official source, which is
+    included as the `external/KernelSU` submodule pinned at the v3.3.2 tag, so
+    its full history and authorship are kept. The only build setting we change
+    is `KSU_PACKAGE_NAME=com.ripp3r.sorahub`. The app installs it to
+    `/data/adb/ksud` the same way the KernelSU manager does (`ksud install`),
+    which gives `su` to the apps granted in the Root tab.
   - The module format and the WebUI JavaScript API (`ksu.exec`, `ksu.toast`,
     `ksu.moduleInfo`) are KernelSU's. The standalone app provides the same API
     so one `webroot/` runs in both forms.
@@ -82,4 +94,5 @@ talks to, and what was taken from each:
 
 ## License
 
-Apache-2.0, see `LICENSE`.
+Sora Hub is Apache-2.0, see `LICENSE`. The bundled ksud and the
+`external/KernelSU` submodule keep KernelSU's own licenses (GPL-3.0 for ksud).

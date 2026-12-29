@@ -47,6 +47,7 @@ public class MainActivity extends Activity {
     protected void onCreate(Bundle state) {
         super.onCreate(state);
         Script.install(this);
+        worker.execute(() -> Script.installKsud(this));
 
         web = new WebView(this);
         web.setBackgroundColor(getColor(R.color.bg));

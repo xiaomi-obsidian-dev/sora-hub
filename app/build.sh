@@ -40,7 +40,20 @@ java -cp "$D8_JAR" com.android.tools.r8.D8 --release --min-api 30 --lib "$JAR" -
 "$CLANG" --target=aarch64-linux-android30 -Os -ffreestanding -fno-builtin -fno-stack-protector -fno-pic \
 	-nostdlib -static -s -Wl,-e,_start -Wl,--build-id=none -Wall -Werror \
 	-o "$W/dex/lib/arm64-v8a/libsoractl.so" app/jni/soractl.c
-(cd "$W/dex" && zip -q ../base.apk classes.dex lib/arm64-v8a/libsoractl.so)
+KSUD=${KSUD:-}
+if [ -z "$KSUD" ]; then
+	K=external/KernelSU
+	[ -f "$K/userspace/ksud/Cargo.toml" ] || { echo "missing $K: run git submodule update --init" >&2; exit 1; }
+	(
+		set +u
+		. "$K/.github/scripts/setup-rust-build.sh" aarch64-linux-android 26
+		KSU_PACKAGE_NAME=com.ripp3r.sorahub CARGO_TARGET_DIR="$PWD/out/ksud" \
+			cargo build -q --release --target aarch64-linux-android --manifest-path "$K/userspace/ksud/Cargo.toml"
+	)
+	KSUD=out/ksud/aarch64-linux-android/release/ksud
+fi
+cp "$KSUD" "$W/dex/lib/arm64-v8a/libksud.so"
+(cd "$W/dex" && zip -q ../base.apk classes.dex lib/arm64-v8a/libsoractl.so lib/arm64-v8a/libksud.so)
 
 "$BT/zipalign" -f -p 4 "$W/base.apk" "$W/aligned.apk"
 java -jar "$SIGNER_JAR" sign --v1-signing-enabled false --v2-signing-enabled true --v3-signing-enabled false --v4-signing-enabled false --ks "$SORAHUB_KEYSTORE" --ks-pass "file:$SORAHUB_KEYPASS" \
