@@ -30,6 +30,10 @@ import java.io.File;
 import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
+import java.io.ByteArrayOutputStream;
+import java.net.HttpURLConnection;
+import java.net.URL;
+import java.nio.charset.StandardCharsets;
 import java.io.OutputStream;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -216,7 +220,67 @@ public class MainActivity extends Activity {
         reply(cb, "'done'," + code);
     }
 
+    private static final String RELEASES = "https://api.github.com/repos/xiaomi-obsidian-dev/sora-hub/releases/latest";
+
+    private String newerBuild() throws IOException, JSONException, PackageManager.NameNotFoundException {
+        HttpURLConnection c = (HttpURLConnection) new URL(RELEASES).openConnection();
+        c.setConnectTimeout(8000);
+        c.setReadTimeout(8000);
+        c.setRequestProperty("Accept", "application/vnd.github+json");
+        ByteArrayOutputStream body = new ByteArrayOutputStream();
+        try (InputStream in = c.getInputStream()) {
+            byte[] buf = new byte[16384];
+            int n;
+            while ((n = in.read(buf)) > 0 && body.size() < 1 << 20) {
+                body.write(buf, 0, n);
+            }
+        } finally {
+            c.disconnect();
+        }
+        JSONObject r = new JSONObject(body.toString(StandardCharsets.UTF_8.name()));
+        String tag = r.optString("tag_name");
+        if (!tag.matches("build-[0-9]{1,9}")) {
+            return null;
+        }
+        long have = getPackageManager().getPackageInfo(getPackageName(), 0).getLongVersionCode();
+        if (Long.parseLong(tag.substring(6)) <= have) {
+            return null;
+        }
+        String apk = null;
+        JSONArray assets = r.optJSONArray("assets");
+        for (int i = 0; assets != null && i < assets.length(); i++) {
+            String u = assets.getJSONObject(i).optString("browser_download_url");
+            if (u.startsWith("https://github.com/") && u.endsWith(".apk")) {
+                apk = u;
+            }
+        }
+        if (apk == null) {
+            return null;
+        }
+        JSONObject o = new JSONObject();
+        o.put("name", r.optString("name", tag));
+        o.put("notes", r.optString("body"));
+        o.put("apk", apk);
+        return o.toString();
+    }
+
     private class Sora {
+        @JavascriptInterface
+        public void update(String callback) {
+            if (callback == null || !CALLBACK.matcher(callback).matches()) {
+                return;
+            }
+            pool.execute(() -> {
+                String u = null;
+                try {
+                    u = newerBuild();
+                } catch (Exception e) {
+                    u = null;
+                }
+                reply(callback, u == null ? "null" : u);
+            });
+        }
+
         @JavascriptInterface
         public void action(String id, String callback) {
             if (id == null || callback == null || !CALLBACK.matcher(callback).matches()

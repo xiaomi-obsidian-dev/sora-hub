@@ -43,7 +43,8 @@ const ICON = {
   About: 'M12 3a9 9 0 1 1 0 18a9 9 0 1 1 0-18M12 11v5M12 7.5v.01',
   image: 'M6 4h12a3 3 0 0 1 3 3v10a3 3 0 0 1-3 3H6a3 3 0 0 1-3-3V7a3 3 0 0 1 3-3zM9 8a2 2 0 1 1 0 4a2 2 0 1 1 0-4M21 16l-5-5-9 9',
   send: 'M21 4 3 11l6 2 2 6 3-4 5 4z',
-  code: 'm8 7-5 5 5 5M16 7l5 5-5 5'
+  code: 'm8 7-5 5 5 5M16 7l5 5-5 5',
+  download: 'M12 4v11M7 10l5 5 5-5M5 20h14'
 };
 
 const MOD = (() => {
@@ -650,8 +651,30 @@ const HOME = { hist: [], timer: null, last: null };
 const num = (v) => (v === undefined || v === '' || isNaN(+v)) ? null : +v;
 const dash = '\u2014';
 
+const UPD = { info: null };
+
+function updCard() {
+  const u = UPD.info;
+  if (!u) return '';
+  const notes = String(u.notes || '').split('\n').map((l) => l.replace(/^- /, '').trim()).filter(Boolean).slice(0, 4);
+  return '<section class="cd hl stack" id="upd"><div class="hrow"><h2 class="h2">Update available</h2><span class="chip">' + esc(u.name) + '</span></div>' +
+    (notes.length ? '<div class="mu sm">' + notes.map(esc).join('<br>') + '</div>' : '') +
+    '<button class="btn" data-act="upd">' + svg(ICON.download, 18) + 'Download update</button></section>';
+}
+
+ACT.upd = () => { if (UPD.info && window.ksu && ksu.openExternal) ksu.openExternal(UPD.info.apk); };
+
+function checkUpdate() {
+  if (!window.sora || !sora.update) return;
+  bridge((cb) => sora.update(cb), []).then(([u]) => {
+    if (!u || !u.apk) return;
+    UPD.info = u;
+    if (TABS[S.tab].name === 'Home' && !document.getElementById('upd')) document.getElementById('view').insertAdjacentHTML('afterbegin', updCard());
+  });
+}
+
 function homeView() {
-  return '<section class="cd"><div style="display: flex; align-items: center; gap: 18px">' +
+  return updCard() + '<section class="cd"><div style="display: flex; align-items: center; gap: 18px">' +
     '<svg width="120" height="120" viewBox="0 0 124 124" role="img" aria-labelledby="h-cap"><circle cx="62" cy="62" r="52" fill="none" stroke-width="12" style="stroke: var(--ln)"></circle>' +
     '<circle id="h-ring" cx="62" cy="62" r="52" fill="none" stroke-width="12" stroke-linecap="round" stroke-dasharray="0 326.7" stroke-opacity="0" transform="rotate(-90 62 62)" style="stroke: var(--ac); transition: stroke-dasharray .6s"></circle>' +
     '<text id="h-cap" x="62" y="62" text-anchor="middle" font-size="28" font-weight="600" style="fill: var(--tx); font-family: var(--hf)">' + dash + '</text>' +
@@ -747,6 +770,7 @@ function boot() {
   if (!THEMES[S.theme]) S.theme = 'Dusk';
   applyTheme();
   render();
+  checkUpdate();
 }
 
 boot();

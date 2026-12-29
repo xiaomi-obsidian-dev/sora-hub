@@ -26,6 +26,7 @@ backend script (`sorahub.sh`):
 - Module manager: install module zips with a live log, enable, disable and
   remove modules (installing needs the standalone app)
 - Themes, custom backgrounds and solid, frosted or liquid glass card styles
+- Update notice in the app when a new build is published
 
 ## Build
 
@@ -59,7 +60,9 @@ Both outputs are written to `out/`.
 `.github/workflows/build.yml` checks the scripts and builds the module on every
 push and pull request. With the repository secrets `SORAHUB_KEYSTORE_B64`
 (the keystore, base64-encoded) and `SORAHUB_KEYPASS` (its password) set, it
-also builds and signs the app. Pushing a `v*` tag publishes both as a release.
+also builds and signs the app. Every push to the default branch publishes the
+build as a `build-N` release, and the app shows an update notice when one is
+newer than itself. Pushing a `v*` tag publishes both as a release.
 
 ## Credits
 

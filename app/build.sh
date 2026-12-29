@@ -19,8 +19,8 @@ done
 : "${SORAHUB_KEYSTORE:?set SORAHUB_KEYSTORE to the release keystore}"
 : "${SORAHUB_KEYPASS:?set SORAHUB_KEYPASS to a file holding the keystore password}"
 
-v=$(sed -n 's/^version=//p' module.prop)
-vc=$(sed -n 's/^versionCode=//p' module.prop)
+v=${SORAHUB_VERSION:-$(sed -n 's/^version=//p' module.prop)}
+vc=${SORAHUB_VERSION_CODE:-$(sed -n 's/^versionCode=//p' module.prop)}
 W=out/apk
 rm -rf "$W"
 mkdir -p "$W/assets" "$W/classes" "$W/gen" "$W/dex" "$W/dex/lib/arm64-v8a"
