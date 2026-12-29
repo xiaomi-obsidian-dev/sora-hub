@@ -44,7 +44,10 @@ const ICON = {
   code: 'm8 7-5 5 5 5M16 7l5 5-5 5'
 };
 
-const MOD = '/data/adb/modules/sora_hub';
+const MOD = (() => {
+  try { const d = JSON.parse(window.ksu.moduleInfo()).moduleDir; if (/^\/[A-Za-z0-9_./-]+$/.test(d)) return d; } catch (e) { }
+  return '/data/adb/modules/sora_hub';
+})();
 let seq = 0;
 function sh(cmd) {
   return new Promise((res) => {
