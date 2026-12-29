@@ -16,39 +16,64 @@ NET=$R/proc/sys/net/ipv4
 DATA=$R/data/adb/sora-hub
 CONF=$DATA/settings.conf
 
+if [ -n "$KSH_VERSION" ]; then
+	say() { print -r -- "$1"; }
+else
+	say() { printf '%s\n' "$1"; }
+fi
+
+rv() {
+	l=
+	[ -r "$1" ] && { IFS= read -r l < "$1"; } 2>/dev/null
+	[ -n "$l" ]
+}
+
 rd() {
-	[ -r "$1" ] && head -n 1 "$1" 2>/dev/null
+	rv "$1" && say "$l"
 }
 
 kv() {
-	printf '%s=%s\n' "$1" "$2"
+	say "$1=$2"
+}
+
+kvf() {
+	rv "$2"
+	say "$1=$l"
+}
+
+mem() {
+	while read -r k v _; do
+		case "$k" in
+		MemTotal:|MemAvailable:|SwapTotal:|SwapFree:) say "${k%:}=$v" ;;
+		esac
+	done < $R/proc/meminfo 2>/dev/null
 }
 
 stats() {
-	kv cap "$(rd $BAT/capacity)"
-	kv status "$(rd $BAT/status)"
-	kv uv "$(rd $BAT/voltage_now)"
-	kv ua "$(rd $BAT/current_now)"
-	kv btemp "$(rd $BAT/temp)"
-	kv full "$(rd $BAT/charge_full)"
-	kv tlevel "$(rd $BAT/charge_control_limit)"
-	kv tmax "$(rd $BAT/charge_control_limit_max)"
-	kv usb "$(rd $USB/online)"
+	kvf cap $BAT/capacity
+	kvf status $BAT/status
+	kvf uv $BAT/voltage_now
+	kvf ua $BAT/current_now
+	kvf btemp $BAT/temp
+	kvf full $BAT/charge_full
+	kvf tlevel $BAT/charge_control_limit
+	kvf tmax $BAT/charge_control_limit_max
+	kvf usb $USB/online
 	for c in $CPU/cpu[0-9]*; do
-		[ -d "$c/cpufreq" ] && kv "f${c##*cpu}" "$(rd $c/cpufreq/scaling_cur_freq)"
+		[ -d "$c/cpufreq" ] && kvf "f${c##*cpu}" $c/cpufreq/scaling_cur_freq
 	done
 	for p in $CPU/cpufreq/policy*; do
 		kv "${p##*/}" "$(rd $p/related_cpus)|$(rd $p/cpuinfo_max_freq)"
 	done
-	kv gpu "$(rd $GED/current_freqency)"
-	kv gload "$(rd $GED/gpu_utilization)"
-	awk '/^(MemTotal|MemAvailable|SwapTotal|SwapFree):/ { sub(":", "", $1); print $1 "=" $2 }' $R/proc/meminfo 2>/dev/null
+	kvf gpu $GED/current_freqency
+	kvf gload $GED/gpu_utilization
+	mem
 	t=0
 	for z in $R/sys/class/thermal/thermal_zone*; do
-		case "$(rd $z/type)" in
+		rv $z/type
+		case "$l" in
 		*cpu*|soc_max)
-			v=$(rd $z/temp)
-			[ -n "$v" ] && [ "$v" -gt "$t" ] 2>/dev/null && t=$v
+			rv $z/temp && [ "$l" -gt "$t" ] 2>/dev/null && t=$l
 			;;
 		esac
 	done
@@ -70,38 +95,43 @@ wr() {
 get() {
 	for p in $CPU/cpufreq/policy*; do
 		n=${p##*policy}
-		kv "gov.$n" "$(rd $p/scaling_governor)"
-		kv "govs.$n" "$(rd $p/scaling_available_governors)"
-		kv "min.$n" "$(rd $p/scaling_min_freq)"
-		kv "max.$n" "$(rd $p/scaling_max_freq)"
-		kv "freqs.$n" "$(rd $p/scaling_available_frequencies)"
+		kvf "gov.$n" $p/scaling_governor
+		kvf "govs.$n" $p/scaling_available_governors
+		kvf "min.$n" $p/scaling_min_freq
+		kvf "max.$n" $p/scaling_max_freq
+		kvf "freqs.$n" $p/scaling_available_frequencies
 	done
 	for q in $BLK/sd*/queue $BLK/mmcblk[0-9]/queue; do
 		[ -r "$q/scheduler" ] || continue
 		d=${q%/queue}
 		d=${d##*/}
-		kv "io.$d" "$(rd $q/scheduler)"
-		kv "ra.$d" "$(rd $q/read_ahead_kb)"
+		kvf "io.$d" $q/scheduler
+		kvf "ra.$d" $q/read_ahead_kb
 	done
 	if [ -r "$Z/comp_algorithm" ]; then
-		kv zalg "$(rd $Z/comp_algorithm)"
-		kv zsize "$(rd $Z/disksize)"
+		kvf zalg $Z/comp_algorithm
+		kvf zsize $Z/disksize
 	fi
-	kv swap "$(rd $VM/swappiness)"
-	kv tcp "$(rd $NET/tcp_congestion_control)"
-	kv tcps "$(rd $NET/tcp_available_congestion_control)"
+	kvf swap $VM/swappiness
+	kvf tcp $NET/tcp_congestion_control
+	kvf tcps $NET/tcp_available_congestion_control
 	[ -e "$DATA/keep" ] && kv keep 1 || kv keep 0
 	if [ -w "$BAT/smart_chg" ]; then
-		v=$(grep "^chgstop " "$CONF" 2>/dev/null | cut -d' ' -f2)
+		v=
+		while read -r k x; do
+			[ "$k" = chgstop ] && v=$x
+		done < "$CONF" 2>/dev/null
 		kv chgstop "${v:-100}"
 	fi
-	[ -r "$BAT/night_charging" ] && kv night "$(rd $BAT/night_charging)"
-	[ -r "$BAT/input_suspend" ] && kv pause "$(rd $BAT/input_suspend)"
+	[ -r "$BAT/night_charging" ] && kvf night $BAT/night_charging
+	[ -r "$BAT/input_suspend" ] && kvf pause $BAT/input_suspend
 	if [ -r "$BAT/smart_batt" ]; then
-		[ "$(rd $BAT/smart_batt)" -gt 0 ] 2>/dev/null && kv care 1 || kv care 0
+		rv $BAT/smart_batt && [ "$l" -gt 0 ] 2>/dev/null && kv care 1 || kv care 0
 	fi
-	[ -r "$BAT/fcc_limit" ] && kv fcc "$(rd $BAT/fcc_limit)"
-	kv memkb "$(awk '/^MemTotal:/ { print $2 }' $R/proc/meminfo 2>/dev/null)"
+	[ -r "$BAT/fcc_limit" ] && kvf fcc $BAT/fcc_limit
+	while read -r k v _; do
+		[ "$k" = MemTotal: ] && { kv memkb "$v"; break; }
+	done < $R/proc/meminfo 2>/dev/null
 }
 
 zram_set() {
