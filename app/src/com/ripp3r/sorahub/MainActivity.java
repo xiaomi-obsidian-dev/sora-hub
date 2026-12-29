@@ -236,7 +236,7 @@ public class MainActivity extends Activity {
 
     private static final String RELEASES = "https://api.github.com/repos/xiaomi-obsidian-dev/sora-hub/releases/latest";
     private static final String KERNEL_RELEASES = "https://api.github.com/repos/xiaomi-obsidian-dev/android_kernel_xiaomi_obsidian/releases/latest";
-    private static final Pattern KERNEL_ZIP = Pattern.compile("Sora-[A-Za-z0-9._-]+-AnyKernel3\\.zip");
+    private static final Pattern KERNEL_ZIP = Pattern.compile("Sora-[A-Za-z0-9._-]+-KSU-AnyKernel3\\.zip");
     private static final Pattern CI_KERNEL = Pattern.compile("\\(sora@sora-ci\\) .*#([0-9]{1,9}) ");
 
     private volatile JSONObject kernel;
