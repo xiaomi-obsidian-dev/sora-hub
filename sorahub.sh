@@ -91,6 +91,16 @@ get() {
 	kv tcp "$(rd $NET/tcp_congestion_control)"
 	kv tcps "$(rd $NET/tcp_available_congestion_control)"
 	[ -e "$DATA/keep" ] && kv keep 1 || kv keep 0
+	if [ -w "$BAT/smart_chg" ]; then
+		v=$(grep "^chgstop " "$CONF" 2>/dev/null | cut -d' ' -f2)
+		kv chgstop "${v:-100}"
+	fi
+	[ -r "$BAT/night_charging" ] && kv night "$(rd $BAT/night_charging)"
+	[ -r "$BAT/input_suspend" ] && kv pause "$(rd $BAT/input_suspend)"
+	if [ -r "$BAT/smart_batt" ]; then
+		[ "$(rd $BAT/smart_batt)" -gt 0 ] 2>/dev/null && kv care 1 || kv care 0
+	fi
+	[ -r "$BAT/fcc_limit" ] && kv fcc "$(rd $BAT/fcc_limit)"
 	kv memkb "$(awk '/^MemTotal:/ { print $2 }' $R/proc/meminfo 2>/dev/null)"
 }
 
@@ -168,6 +178,28 @@ set1() {
 		inlist "$v" "$(rd $NET/tcp_available_congestion_control)" || return 1
 		wr $NET/tcp_congestion_control "$v"
 		;;
+	chgstop)
+		case "$v" in ''|*[!0-9]*) return 1 ;; esac
+		[ "$v" -ge 50 ] && [ "$v" -le 100 ] || return 1
+		if [ "$v" -eq 100 ]; then
+			wr $BAT/smart_chg $(((v << 16) | 0x10))
+		else
+			wr $BAT/smart_chg $(((v << 16) | 0x11))
+		fi
+		;;
+	night|pause|care)
+		case "$v" in 0|1) ;; *) return 1 ;; esac
+		case "$k" in
+		night) wr $BAT/night_charging "$v" ;;
+		pause) wr $BAT/input_suspend "$v" ;;
+		care) wr $BAT/smart_batt $((v * 100)) ;;
+		esac
+		;;
+	fcc)
+		case "$v" in ''|*[!0-9]*) return 1 ;; esac
+		[ "$v" -eq 0 ] || { [ "$v" -ge 500 ] && [ "$v" -le 10000 ]; } || return 1
+		wr $BAT/fcc_limit "$v"
+		;;
 	swap)
 		case "$v" in ''|*[!0-9]*) return 1 ;; esac
 		[ "$v" -le 200 ] || return 1
@@ -194,8 +226,12 @@ keep() {
 }
 
 boot() {
-	[ -e "$DATA/keep" ] && [ -r "$CONF" ] || return 0
-	set -- $(cat "$CONF")
+	[ -r "$CONF" ] || return 0
+	if [ -e "$DATA/keep" ]; then
+		set -- $(cat "$CONF")
+	else
+		set -- $(grep -E "^(chgstop|night|care|fcc) " "$CONF")
+	fi
 	SAVE=0 set_all "$@" > "$DATA/boot.log" 2>&1
 }
 
@@ -205,7 +241,7 @@ set_all() {
 		if [ "$1" = keep ]; then
 			keep "$2" && kv keep ok || { kv keep fail; rc=1; }
 		elif set1 "$1" "$2"; then
-			[ "${SAVE:-1}" = 1 ] && remember "$1" "$2"
+			[ "${SAVE:-1}" = 1 ] && [ "$1" != pause ] && remember "$1" "$2"
 			kv "$1" ok
 		else
 			kv "$1" fail

@@ -21,6 +21,11 @@ const INFO = {
   swap: ['Swappiness', 'How eagerly Android moves idle app memory into compressed zRAM. Higher keeps more apps open in the background. Lower can feel snappier but apps reload more often.'],
   tcp: ['TCP congestion control', 'Decides how fast data is sent over the network and how it reacts when the connection gets busy.'],
   keep: ['Keep after reboot', 'Android resets these settings every time the phone restarts. With this on, Sora Hub applies your last choices again about ten seconds after boot. If a setting ever causes trouble, disable Sora Hub in KernelSU and restart.'],
+  chgstop: ['Stop charging at', 'Charging stops at this level and starts again 5% lower, so the battery does not sit at 100% for hours. Set it to Off to charge fully. Saved and applied at every boot.'],
+  fcc: ['Max charge current', 'Caps how much current goes into the battery. Lower is cooler and gentler but charges slower. Saved and applied at every boot.'],
+  pause: ['Pause charging', 'Stops charging while the charger stays plugged in, so the phone runs from the charger. Handy while gaming plugged in. Turns itself off after a restart.'],
+  care: ['Battery care', 'Charges to a slightly lower full voltage (about 0.1 V less). The battery shows a little less at 100% but ages more slowly.'],
+  night: ['Overnight charging', 'Holds the battery at 80% overnight and charges the rest before you usually wake up, the same as Xiaomi\u2019s night charging.'],
   gov: ['CPU governor', 'Decides how fast the CPU runs from moment to moment. Tap each option to read what it does. Applied to every core.'],
   cpumax: ['Highest speed', 'The fastest this group of cores may run. Lower saves battery and heat, but heavy apps and games get slower.'],
   bg: ['Custom background', 'Pick any photo or wallpaper. Sora Hub scales it to cover the whole screen on any phone, centred and never stretched. Cards turn see-through so the picture shows behind them.'],
@@ -29,6 +34,7 @@ const INFO = {
 };
 
 const ICON = {
+  Battery: 'M7 5h8a2 2 0 0 1 2 2v1h1.5v8H17v1a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2zM8 9v6M11 9v6',
   Tune: 'M4 7h9M17 7h3M4 17h3M11 17h9M15 4.5a2.5 2.5 0 1 1 0 5a2.5 2.5 0 1 1 0-5M9 14.5a2.5 2.5 0 1 1 0 5a2.5 2.5 0 1 1 0-5',
   Home: 'M3 10.5 12 3l9 7.5V20a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z',
   info: 'M12 3a9 9 0 1 1 0 18a9 9 0 1 1 0-18M12 11v5M12 7.5v.01',
@@ -371,11 +377,10 @@ ACT.pick = (el) => {
 
 ACT.flip = (el) => {
   const k = el.dataset.k, on = el.getAttribute('aria-checked') !== 'true';
-  if (k === 'keep') {
-    el.setAttribute('aria-checked', String(on));
-    firstUse(k, on);
-    setHub([['keep', on ? 1 : 0]]).then(() => tuneLoad()).then(render);
-  }
+  if (!['keep', 'pause', 'care', 'night'].includes(k)) return;
+  el.setAttribute('aria-checked', String(on));
+  firstUse(k, on);
+  setHub([[k, on ? 1 : 0]]).then(() => k === 'keep' ? tuneLoad() : battLoad()).then(render);
 };
 
 ACT.profile = (el) => {
@@ -392,6 +397,44 @@ ACT.profile = (el) => {
 };
 
 TABS.push({ order: 1, name: 'Tune', icon: ICON.Tune, view: tuneView, after: tuneAfter, leave: () => { TUNE.cfg = null; } });
+
+const FCC = [500, 1000, 1500, 2000, 2500, 3000, 4000, 5000, 0];
+const BATT = { cfg: null, live: null };
+
+function battLoad() {
+  return Promise.all([hub('get'), hub('stats')]).then(([g, st]) => {
+    BATT.cfg = g.errno === 0 ? parseKV(g.stdout) : {};
+    BATT.live = st.errno === 0 ? parseKV(st.stdout) : {};
+  });
+}
+
+function battView() {
+  const c = BATT.cfg, d = BATT.live || {};
+  if (!c) return '<section class="cd"><div class="mu">Reading charging settings\u2026</div></section>';
+  const has = (k) => c[k] !== undefined;
+  if (!['chgstop', 'fcc', 'pause', 'care', 'night'].some(has)) return '<section class="cd"><h2 class="h2">Charging</h2><p class="mu sm">This kernel does not offer charging controls, or Sora Hub has no root.</p></section>';
+  const tl = num(d.tlevel), tm = num(d.tmax), cap = num(d.cap);
+  let out = '<section class="cd"><div class="hrow"><h2 class="h2">Battery</h2><span class="chip">' + (cap === null ? dash : cap + '%') + '</span></div>' +
+    '<div class="mu sm" style="margin-top: 6px">' + esc(d.status || dash) + (tl > 0 ? ' \u00B7 limited by heat, level ' + tl + (tm ? ' of ' + tm : '') : '') + '</div></section>';
+  out += '<section class="cd stack"><h2 class="h2">Charging</h2>';
+  if (has('chgstop')) out += sliderRow('chgstop', 'Stop charging at', 50, 100, 5, num(c.chgstop) || 100, (x) => x >= 100 ? 'Off' : x + '%');
+  if (has('fcc')) {
+    const fi = FCC.indexOf(num(c.fcc) || 0);
+    out += sliderRow('fcc', 'Max charge current', 0, FCC.length - 1, 1, fi < 0 ? FCC.length - 1 : fi, (x) => FCC[x] ? (FCC[x] / 1000).toFixed(1) + ' A' : 'No limit');
+  }
+  if (has('pause')) out += toggleRow('pause', 'Pause charging', 'Run from the charger only', c.pause === '1');
+  if (has('care')) out += toggleRow('care', 'Battery care', 'Slightly lower full charge', c.care === '1');
+  if (has('night')) out += toggleRow('night', 'Overnight charging', 'Hold at 80% overnight', c.night === '1');
+  return out + '</section>';
+}
+
+function battAfter() {
+  if (!BATT.cfg) { battLoad().then(() => { if (TABS[S.tab].name === 'Battery') render(); }); return; }
+  if (SLIDE.chgstop) SLIDE.chgstop.done = (x) => setHub([['chgstop', x]]).then(battLoad).then(render);
+  if (SLIDE.fcc) SLIDE.fcc.done = (x) => setHub([['fcc', FCC[x]]]).then(battLoad).then(render);
+}
+
+TABS.push({ order: 3, name: 'Battery', icon: ICON.Battery, view: battView, after: battAfter, leave: () => { BATT.cfg = null; } });
 
 function aboutView() {
   const hasBg = !!(S.bgData || THEMES[S.theme].img);
