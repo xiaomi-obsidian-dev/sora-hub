@@ -45,6 +45,7 @@ public class MainActivity extends Activity {
     private static final int FLASH = 2;
 
     private final ExecutorService worker = Executors.newSingleThreadExecutor();
+    private final ExecutorService pool = Executors.newCachedThreadPool();
     private WebView web;
     private ValueCallback<Uri[]> pending;
     private String flashCallback;
@@ -252,7 +253,7 @@ public class MainActivity extends Activity {
                     || !ARGS.matcher(args).matches()) {
                 return;
             }
-            worker.execute(() -> {
+            pool.execute(() -> {
                 Script.Result r = Script.ctl(MainActivity.this, args.split(" "));
                 reply(callback, r.code + "," + JSONObject.quote(r.out));
             });
@@ -289,7 +290,7 @@ public class MainActivity extends Activity {
             if (cmd == null || callback == null || !CALLBACK.matcher(callback).matches()) {
                 return;
             }
-            worker.execute(() -> {
+            pool.execute(() -> {
                 Script.Result r = Script.run(cmd);
                 String js = callback + "(" + r.code + "," + JSONObject.quote(r.out) + ","
                         + JSONObject.quote(r.err) + ")";
