@@ -4,16 +4,21 @@
      SPDX-License-Identifier: Apache-2.0
 -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt"
     android:width="108dp"
     android:height="108dp"
     android:viewportWidth="108"
     android:viewportHeight="108">
+    <path android:pathData="M54 51C46 47 44 36 48.5 29L54 32.5L59.5 29C64 36 62 47 54 51ZM58.76 54.45C60.09 45.61 69.93 40.31 77.98 42.43L76.35 48.74L81.38 52.89C76.11 59.33 65.03 60.83 58.76 54.45ZM56.94 60.05C65.76 58.58 73.85 66.3 74.32 74.61L67.81 75.01L65.42 81.08C57.67 78.06 52.82 67.98 56.94 60.05ZM51.06 60.05C55.18 67.98 50.33 78.06 42.58 81.08L40.19 75.01L33.68 74.61C34.15 66.3 42.24 58.58 51.06 60.05ZM49.24 54.45C42.97 60.83 31.89 59.33 26.62 52.89L31.65 48.74L30.02 42.43C38.07 40.31 47.91 45.61 49.24 54.45Z">
+        <aapt:attr name="android:fillColor">
+            <gradient android:type="radial" android:centerX="54" android:centerY="56" android:gradientRadius="28">
+                <item android:offset="0" android:color="#FFF0F6" />
+                <item android:offset="0.45" android:color="#FFB3D2" />
+                <item android:offset="1" android:color="#FF86B6" />
+            </gradient>
+        </aapt:attr>
+    </path>
     <path
         android:fillColor="#FFB48C"
-        android:pathData="M54,39m-10,0a10,10 0,1 1,20 0a10,10 0,1 1,-20 0" />
-    <path
-        android:pathData="M30,68c8,-10 16,-14 24,-14s16,4 24,14"
-        android:strokeWidth="6"
-        android:strokeColor="#B69CFF"
-        android:strokeLineCap="round" />
+        android:pathData="M50.4 56A3.6 3.6 0 1 0 57.6 56A3.6 3.6 0 1 0 50.4 56Z" />
 </vector>
