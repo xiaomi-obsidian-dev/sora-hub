@@ -19,6 +19,7 @@ const INFO = {
   zalg: ['zRAM compression', 'zRAM keeps idle app memory compressed in RAM instead of closing the app. This picks how it is squeezed. Changing it or the size briefly empties zRAM, so it can take a few seconds.'],
   zs: ['zRAM size', 'The most memory zRAM may hold before compressing. Bigger keeps more apps in the background. Applying it briefly empties zRAM.'],
   swap: ['Swappiness', 'How eagerly Android moves idle app memory into compressed zRAM. Higher keeps more apps open in the background. Lower can feel snappier but apps reload more often.'],
+  tcp: ['TCP congestion control', 'Decides how fast data is sent over the network and how it reacts when the connection gets busy.'],
   gov: ['CPU governor', 'Decides how fast the CPU runs from moment to moment. Tap each option to read what it does. Applied to every core.'],
   cpumax: ['Highest speed', 'The fastest this group of cores may run. Lower saves battery and heat, but heavy apps and games get slower.'],
   bg: ['Custom background', 'Pick any photo or wallpaper. Sora Hub scales it to cover the whole screen on any phone, centred and never stretched. Cards turn see-through so the picture shows behind them.'],
@@ -232,6 +233,11 @@ const IOS = {
   none: ['No sorting; requests go straight to the storage chip, which has its own queue.', 'Benchmarks and testing.']
 };
 const RA = [128, 256, 512, 1024, 2048];
+const TCPS = {
+  bbr: ['Measures the real speed of the connection and paces data to match, instead of waiting for packets to get lost.', 'Mobile data and busy Wi-Fi.'],
+  cubic: ['The classic Linux method: speeds up until packets get lost, then backs off.', 'Comparing against stock behaviour.'],
+  reno: ['The oldest method. Grows slowly and halves its speed on every loss.', 'Testing only.']
+};
 const ZALGS = {
   lz4: ['Fastest to compress and decompress, but saves a little less memory.', 'Quick app switching.'],
   'lzo-rle': ['Slightly better compression than lz4 and a little slower.', 'A safe all-rounder.'],
@@ -336,6 +342,7 @@ function tuneView() {
     if (sw !== null) out += sliderRow('swap', 'Swappiness', 0, 200, 10, sw, String);
     out += '</section>';
   }
+  if (c.tcps) out += '<section class="cd stack"><h2 class="h2">Network</h2>' + choiceGroup('tcp', 'TCP congestion control', c.tcps.split(/\s+/).filter(Boolean).map((g) => [g].concat(TCPS[g] || ['', ''])), c.tcp) + '</section>';
   return out;
 }
 
@@ -356,6 +363,7 @@ ACT.pick = (el) => {
   if (!c) return;
   if (k === 'gov') setHub(policies(c).map((n) => ['gov.' + n, v])).then(() => tuneLoad()).then(render);
   if (k === 'zalg') { const z = zState(c); if (z && v !== z.cur) zramApply(v, Math.min(z.maxGb, Math.max(1, z.gb))); }
+  if (k === 'tcp') setHub([['tcp', v]]).then(() => tuneLoad()).then(render);
   if (k === 'io') setHub([['io', v]]).then(() => tuneLoad()).then(render);
 };
 

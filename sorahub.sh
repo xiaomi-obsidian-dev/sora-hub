@@ -12,6 +12,7 @@ RA_OK="128 256 512 1024 2048"
 Z=$BLK/zram0
 ZDEV=${ZDEV:-/dev/block/zram0}
 VM=$R/proc/sys/vm
+NET=$R/proc/sys/net/ipv4
 
 rd() {
 	[ -r "$1" ] && head -n 1 "$1" 2>/dev/null
@@ -85,6 +86,8 @@ get() {
 		kv zsize "$(rd $Z/disksize)"
 	fi
 	kv swap "$(rd $VM/swappiness)"
+	kv tcp "$(rd $NET/tcp_congestion_control)"
+	kv tcps "$(rd $NET/tcp_available_congestion_control)"
 	kv memkb "$(awk '/^MemTotal:/ { print $2 }' $R/proc/meminfo 2>/dev/null)"
 }
 
@@ -157,6 +160,10 @@ set1() {
 	zram)
 		[ -r "$Z/comp_algorithm" ] || return 1
 		zram_set "$v"
+		;;
+	tcp)
+		inlist "$v" "$(rd $NET/tcp_available_congestion_control)" || return 1
+		wr $NET/tcp_congestion_control "$v"
 		;;
 	swap)
 		case "$v" in ''|*[!0-9]*) return 1 ;; esac
