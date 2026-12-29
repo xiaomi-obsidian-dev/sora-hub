@@ -1,0 +1,40 @@
+#!/bin/bash
+# SPDX-FileCopyrightText: 2026 Taslimul Hasan Toufique
+# SPDX-License-Identifier: Apache-2.0
+
+set -euo pipefail
+
+cd "$(dirname "$0")/.."
+P=${PREBUILTS:-$HOME/os/prebuilts}
+BT=$P/sdk/tools/linux/bin
+JAR=$P/sdk/current/public/android.jar
+export PATH=$P/jdk/jdk21/linux-x86/bin:$PATH
+
+: "${SORAHUB_KEYSTORE:?set SORAHUB_KEYSTORE to the release keystore}"
+: "${SORAHUB_KEYPASS:?set SORAHUB_KEYPASS to a file holding the keystore password}"
+
+v=$(sed -n 's/^version=//p' module.prop)
+vc=$(sed -n 's/^versionCode=//p' module.prop)
+W=out/apk
+rm -rf "$W"
+mkdir -p "$W/assets" "$W/classes" "$W/gen" "$W/dex"
+
+cp -r webroot "$W/assets/webroot"
+cp sorahub.sh "$W/assets/sorahub.sh"
+
+"$BT/aapt2" compile --dir app/res -o "$W/res.zip"
+"$BT/aapt2" link -I "$JAR" --manifest app/AndroidManifest.xml -A "$W/assets" \
+	--java "$W/gen" --min-sdk-version 30 --target-sdk-version 34 \
+	--version-code "$vc" --version-name "$v" -o "$W/base.apk" "$W/res.zip"
+
+javac -nowarn -Xlint:-options -source 8 -target 8 -bootclasspath "$JAR:$BT/core-lambda-stubs.jar" -d "$W/classes" \
+	$(find app/src "$W/gen" -name '*.java')
+
+java -cp "$P/r8/r8.jar" com.android.tools.r8.D8 --release --min-api 30 --lib "$JAR" --output "$W/dex" $(find "$W/classes" -name '*.class')
+(cd "$W/dex" && zip -q ../base.apk classes.dex)
+
+"$BT/zipalign" -f -p 4 "$W/base.apk" "$W/aligned.apk"
+java -jar "$P/sdk/tools/linux/lib/apksigner.jar" sign --v1-signing-enabled false --v2-signing-enabled true --v3-signing-enabled false --v4-signing-enabled false --ks "$SORAHUB_KEYSTORE" --ks-pass "file:$SORAHUB_KEYPASS" \
+	--out "out/SoraHub-$v.apk" "$W/aligned.apk"
+java -jar "$P/sdk/tools/linux/lib/apksigner.jar" verify "out/SoraHub-$v.apk"
+echo "out/SoraHub-$v.apk"
