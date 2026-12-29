@@ -648,7 +648,7 @@ function aboutAfter() {
 }
 
 
-const HOME = { hist: [], timer: null, last: null };
+const HOME = { hist: [], timer: null, last: null, kver: null };
 const num = (v) => (v === undefined || v === '' || isNaN(+v)) ? null : +v;
 const dash = '\u2014';
 
@@ -762,8 +762,26 @@ function checkKernel() {
   });
 }
 
+function kver(v) {
+  const m = /^Linux version (\S+) \(([^)]*)\)/.exec(v || '');
+  if (!m) return null;
+  const b = / #(\d+) /.exec(v), d = /(\w{3} \w{3} +\d+ [\d:]+ \w+ \d{4})\s*$/.exec(v);
+  return { rel: m[1], by: m[2], build: b ? b[1] : null, date: d ? d[1] : null };
+}
+
+function kverFill() {
+  const k = HOME.kver;
+  if (!k) return;
+  setText('h-krel', k.rel);
+  setText('h-kinfo', [k.by === 'sora@sora-ci' ? 'Sora CI' : k.by, k.date].filter(Boolean).join(' \u00B7 '));
+  const c = document.getElementById('h-kbuild');
+  if (c && k.build) { c.textContent = 'Build ' + k.build; c.hidden = false; }
+}
+
 function homeView() {
-  return kernCard() + updCard() + '<section class="cd"><div style="display: flex; align-items: center; gap: 18px">' +
+  return kernCard() + updCard() + '<section class="cd"><div class="hrow"><h2 class="h2">Kernel</h2><span class="chip" id="h-kbuild" hidden></span></div>' +
+    '<div class="mid" id="h-krel" style="margin-top: 6px; overflow-wrap: anywhere">' + dash + '</div><div class="mu xs" id="h-kinfo" style="margin-top: 4px"></div></section>' +
+    '<section class="cd"><div style="display: flex; align-items: center; gap: 18px">' +
     '<svg width="120" height="120" viewBox="0 0 124 124" role="img" aria-labelledby="h-cap"><circle cx="62" cy="62" r="52" fill="none" stroke-width="12" style="stroke: var(--ln)"></circle>' +
     '<circle id="h-ring" cx="62" cy="62" r="52" fill="none" stroke-width="12" stroke-linecap="round" stroke-dasharray="0 326.7" stroke-opacity="0" transform="rotate(-90 62 62)" style="stroke: var(--ac); transition: stroke-dasharray .6s"></circle>' +
     '<text id="h-cap" x="62" y="62" text-anchor="middle" font-size="28" font-weight="600" style="fill: var(--tx); font-family: var(--hf)">' + dash + '</text>' +
@@ -829,6 +847,8 @@ function homePoll() {
 }
 
 function homeStart() {
+  if (HOME.kver) kverFill();
+  else sh('cat /proc/version').then((r) => { HOME.kver = kver(r.stdout.trim()); kverFill(); });
   if (HOME.last) homeUpdate(HOME.last);
   homePoll();
   clearInterval(HOME.timer);
