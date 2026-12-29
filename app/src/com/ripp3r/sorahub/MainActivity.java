@@ -19,6 +19,10 @@ import android.webkit.WebView;
 import android.webkit.WebViewClient;
 import android.widget.Toast;
 
+import android.content.pm.ApplicationInfo;
+import android.content.pm.PackageManager;
+
+import org.json.JSONArray;
 import org.json.JSONException;
 import org.json.JSONObject;
 
@@ -32,6 +36,7 @@ public class MainActivity extends Activity {
     private static final String HOST = "appassets.androidplatform.net";
     private static final String HOME = "https://" + HOST + "/webroot/index.html";
     private static final Pattern CALLBACK = Pattern.compile("[A-Za-z0-9_]+");
+    private static final Pattern ARGS = Pattern.compile("[A-Za-z0-9_.]+( [A-Za-z0-9_.]+){0,3}");
     private static final int PICK = 1;
 
     private final ExecutorService worker = Executors.newSingleThreadExecutor();
@@ -53,6 +58,7 @@ public class MainActivity extends Activity {
         web.setWebViewClient(new Client());
         web.setWebChromeClient(new Chrome());
         web.addJavascriptInterface(new Bridge(), "ksu");
+        web.addJavascriptInterface(new Sora(), "sora");
         setContentView(web);
 
         if (state == null) {
@@ -152,6 +158,52 @@ public class MainActivity extends Activity {
                 callback.onReceiveValue(null);
             }
             return true;
+        }
+    }
+
+    private void reply(String callback, String js) {
+        runOnUiThread(() -> {
+            if (!isDestroyed()) {
+                web.evaluateJavascript(callback + "(" + js + ")", null);
+            }
+        });
+    }
+
+    private class Sora {
+        @JavascriptInterface
+        public void ctl(String args, String callback) {
+            if (args == null || callback == null || !CALLBACK.matcher(callback).matches()
+                    || !ARGS.matcher(args).matches()) {
+                return;
+            }
+            worker.execute(() -> {
+                Script.Result r = Script.ctl(MainActivity.this, args.split(" "));
+                reply(callback, r.code + "," + JSONObject.quote(r.out));
+            });
+        }
+
+        @JavascriptInterface
+        public void apps(String callback) {
+            if (callback == null || !CALLBACK.matcher(callback).matches()) {
+                return;
+            }
+            worker.execute(() -> {
+                PackageManager pm = getPackageManager();
+                JSONArray list = new JSONArray();
+                for (ApplicationInfo ai : pm.getInstalledApplications(0)) {
+                    JSONObject o = new JSONObject();
+                    try {
+                        o.put("pkg", ai.packageName);
+                        o.put("label", String.valueOf(ai.loadLabel(pm)));
+                        o.put("uid", ai.uid);
+                        o.put("system", (ai.flags & ApplicationInfo.FLAG_SYSTEM) != 0);
+                    } catch (JSONException e) {
+                        continue;
+                    }
+                    list.put(o);
+                }
+                reply(callback, list.toString());
+            });
         }
     }
 

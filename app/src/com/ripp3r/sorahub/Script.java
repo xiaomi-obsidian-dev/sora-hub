@@ -59,12 +59,25 @@ final class Script {
     }
 
     static Result run(String cmd) {
-        final Process p;
         try {
-            p = start(cmd);
+            return collect(start(cmd));
         } catch (IOException e) {
             return new Result(-1, "", "sh: " + e.getMessage());
         }
+    }
+
+    static Result ctl(Context ctx, String... args) {
+        String[] argv = new String[args.length + 1];
+        argv[0] = new File(ctx.getApplicationInfo().nativeLibraryDir, "libsoractl.so").getAbsolutePath();
+        System.arraycopy(args, 0, argv, 1, args.length);
+        try {
+            return collect(new ProcessBuilder(argv).start());
+        } catch (IOException e) {
+            return new Result(-1, "", "soractl: " + e.getMessage());
+        }
+    }
+
+    private static Result collect(final Process p) {
         try {
             p.getOutputStream().close();
             ByteArrayOutputStream err = new ByteArrayOutputStream();

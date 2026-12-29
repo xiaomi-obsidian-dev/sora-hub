@@ -8,6 +8,7 @@ cd "$(dirname "$0")/.."
 P=${PREBUILTS:-$HOME/os/prebuilts}
 BT=$P/sdk/tools/linux/bin
 JAR=$P/sdk/current/public/android.jar
+CLANG=${CLANG:-$P/clang/host/linux-x86/clang-r547379/bin/clang}
 export PATH=$P/jdk/jdk21/linux-x86/bin:$PATH
 
 : "${SORAHUB_KEYSTORE:?set SORAHUB_KEYSTORE to the release keystore}"
@@ -17,7 +18,7 @@ v=$(sed -n 's/^version=//p' module.prop)
 vc=$(sed -n 's/^versionCode=//p' module.prop)
 W=out/apk
 rm -rf "$W"
-mkdir -p "$W/assets" "$W/classes" "$W/gen" "$W/dex"
+mkdir -p "$W/assets" "$W/classes" "$W/gen" "$W/dex" "$W/dex/lib/arm64-v8a"
 
 cp -r webroot "$W/assets/webroot"
 cp sorahub.sh "$W/assets/sorahub.sh"
@@ -31,7 +32,10 @@ javac -nowarn -Xlint:-options -source 8 -target 8 -bootclasspath "$JAR:$BT/core-
 	$(find app/src "$W/gen" -name '*.java')
 
 java -cp "$P/r8/r8.jar" com.android.tools.r8.D8 --release --min-api 30 --lib "$JAR" --output "$W/dex" $(find "$W/classes" -name '*.class')
-(cd "$W/dex" && zip -q ../base.apk classes.dex)
+"$CLANG" --target=aarch64-linux-android30 -Os -ffreestanding -fno-builtin -fno-stack-protector -fno-pic \
+	-nostdlib -static -s -Wl,-e,_start -Wl,--build-id=none -Wall -Werror \
+	-o "$W/dex/lib/arm64-v8a/libsoractl.so" app/jni/soractl.c
+(cd "$W/dex" && zip -q ../base.apk classes.dex lib/arm64-v8a/libsoractl.so)
 
 "$BT/zipalign" -f -p 4 "$W/base.apk" "$W/aligned.apk"
 java -jar "$P/sdk/tools/linux/lib/apksigner.jar" sign --v1-signing-enabled false --v2-signing-enabled true --v3-signing-enabled false --v4-signing-enabled false --ks "$SORAHUB_KEYSTORE" --ks-pass "file:$SORAHUB_KEYPASS" \
