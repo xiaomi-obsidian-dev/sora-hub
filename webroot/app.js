@@ -479,7 +479,7 @@ if (window.sora) TABS.push({ order: 2, name: 'Root', icon: ICON.Root, view: root
 
 const KSUD = '/data/adb/ksud';
 const MODID = /^[a-zA-Z][a-zA-Z0-9._-]+$/;
-const MODS = { list: null, log: null, busy: false, reboot: false };
+const MODS = { list: null, log: null, title: '', busy: false, reboot: false };
 
 function modsLoad() {
   return sh(KSUD + ' module list').then((r) => {
@@ -496,7 +496,7 @@ function modRow(m) {
   return '<div class="mod"><div class="row"><span class="rl" id="' + id + '">' + esc(m.name || m.id) + '<span class="rs">' + esc(sub) + '</span></span>' +
     '<button class="sw" role="switch" aria-checked="' + on + '" aria-labelledby="' + id + '" data-act="modsw" data-id="' + esc(m.id) + '"' + (gone ? ' disabled' : '') + '><i></i></button></div>' +
     (m.description ? '<p class="mu sm">' + esc(m.description) + '</p>' : '') +
-    '<div class="mrow">' + (m.update === 'true' ? '<span class="chip">Updated, reboot to apply</span>' : '') + (gone ? '<span class="chip warn">Removed after reboot</span>' : '') +
+    '<div class="mrow">' + (m.action === 'true' && window.sora && !gone ? '<button class="btn ghost sm" data-act="modact" data-id="' + esc(m.id) + '"' + (MODS.busy ? ' disabled' : '') + '>Action</button>' : '') + (m.update === 'true' ? '<span class="chip">Updated, reboot to apply</span>' : '') + (gone ? '<span class="chip warn">Removed after reboot</span>' : '') +
     '<button class="btn ghost sm" data-act="modrm" data-id="' + esc(m.id) + '" data-undo="' + gone + '">' + (gone ? 'Keep' : 'Remove') + '</button></div></div>';
 }
 
@@ -506,7 +506,7 @@ function modsView() {
   let out = '';
   if (window.sora) {
     out += '<section class="cd stack"><h2 class="h2">Install module</h2><button class="btn" data-act="flash"' + (MODS.busy ? ' disabled' : '') + '>' + (MODS.busy ? 'Installing\u2026' : 'Install from file') + '</button>' +
-      (MODS.log ? '<pre id="m-log" class="term" aria-live="polite">' + esc(MODS.log.join('\n')) + '</pre>' : '') + '</section>';
+      (MODS.log ? (MODS.title ? '<div class="mu sm">' + esc(MODS.title) + '</div>' : '') + '<pre id="m-log" class="term" aria-live="polite">' + esc(MODS.log.join('\n')) + '</pre>' : '') + '</section>';
   }
   if (MODS.reboot && !MODS.busy) out += '<section class="cd"><div class="hrow"><span class="mu sm">Reboot to apply module changes.</span><button class="btn sm" data-act="reboot" style="flex: none">Reboot</button></div></section>';
   out += '<section class="cd stack"><h2 class="h2">Installed</h2>' + (MODS.list.length ? MODS.list.map(modRow).join('') : '<p class="mu sm">No modules installed.</p>') + '</section>';
@@ -519,10 +519,11 @@ function modsAfter() {
   if (pre) pre.scrollTop = pre.scrollHeight;
 }
 
-ACT.flash = () => {
+function modStream(title, start) {
   if (MODS.busy || !window.sora) return;
-  MODS.busy = true; MODS.log = []; render();
-  const n = 'sorahub_flash_' + Date.now() + '_' + seq++;
+  MODS.busy = true; MODS.log = []; MODS.title = title; render();
+  window.scrollTo(0, 0);
+  const n = 'sorahub_stream_' + Date.now() + '_' + seq++;
   window[n] = (kind, v) => {
     if (kind === 'line') {
       MODS.log.push(v);
@@ -533,11 +534,13 @@ ACT.flash = () => {
     delete window[n];
     MODS.busy = false;
     if (v === -2) MODS.log = null;
-    else { MODS.log.push(v === 0 ? '- Done' : '! Failed with code ' + v); if (v === 0) MODS.reboot = true; }
+    else { MODS.log.push(v === 0 ? '- Done' : '! Failed with code ' + v); if (v === 0 && title === 'Install') MODS.reboot = true; }
     modsLoad().then(() => { if (TABS[S.tab].name === 'Modules') render(); });
   };
-  sora.flash(n);
-};
+  start(n);
+}
+ACT.flash = () => modStream('Install', (n) => sora.flash(n));
+ACT.modact = (el) => { const id = el.dataset.id; if (MODID.test(id)) modStream('Action: ' + id, (n) => sora.action(id, n)); };
 ACT.modsw = (el) => {
   const id = el.dataset.id, on = el.getAttribute('aria-checked') !== 'true';
   if (!MODID.test(id)) return;

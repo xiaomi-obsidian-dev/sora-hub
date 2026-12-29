@@ -39,6 +39,7 @@ public class MainActivity extends Activity {
     private static final String HOST = "appassets.androidplatform.net";
     private static final String HOME = "https://" + HOST + "/webroot/index.html";
     private static final Pattern CALLBACK = Pattern.compile("[A-Za-z0-9_]+");
+    private static final Pattern MODULE_ID = Pattern.compile("[a-zA-Z][a-zA-Z0-9._-]+");
     private static final Pattern ARGS = Pattern.compile("[A-Za-z0-9_.]+( [A-Za-z0-9_.]+){0,3}");
     private static final int PICK = 1;
     private static final int FLASH = 2;
@@ -205,13 +206,25 @@ public class MainActivity extends Activity {
             reply(cb, "'done',-1");
             return;
         }
-        int code = Script.stream(Script.ksud(this) + " module install " + zip.getAbsolutePath(),
-                (s) -> reply(cb, "'line'," + JSONObject.quote(s)));
+        streamTo(Script.ksud(this) + " module install " + zip.getAbsolutePath(), cb);
         zip.delete();
+    }
+
+    private void streamTo(String cmd, String cb) {
+        int code = Script.stream(cmd, (s) -> reply(cb, "'line'," + JSONObject.quote(s)));
         reply(cb, "'done'," + code);
     }
 
     private class Sora {
+        @JavascriptInterface
+        public void action(String id, String callback) {
+            if (id == null || callback == null || !CALLBACK.matcher(callback).matches()
+                    || !MODULE_ID.matcher(id).matches()) {
+                return;
+            }
+            worker.execute(() -> streamTo(Script.ksud(MainActivity.this) + " module action " + id, callback));
+        }
+
         @JavascriptInterface
         public void flash(String callback) {
             if (callback == null || !CALLBACK.matcher(callback).matches()) {
