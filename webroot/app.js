@@ -717,10 +717,20 @@ TABS.push({ order: 0, name: 'Home', title: 'Sora <span class="ac">Hub</span>', i
 
 TABS.push({ order: 9, name: 'About', icon: ICON.About, view: aboutView, after: aboutAfter });
 
+function hideSplash() {
+  const el = document.getElementById('splash');
+  if (!el) return;
+  el.classList.add('gone');
+  setTimeout(() => el.remove(), 500);
+}
+
 function boot() {
   const chip = document.getElementById('root-chip');
+  const shown = new Promise((res) => setTimeout(res, 450));
+  let ready = Promise.resolve();
   if (!window.ksu) { chip.textContent = 'Open in KernelSU'; chip.className = 'chip warn'; }
-  else sh('id -u').then((r) => { if (r.stdout.trim() !== '0') { chip.textContent = 'No root'; chip.className = 'chip warn'; } });
+  else ready = sh('id -u').then((r) => { if (r.stdout.trim() !== '0') { chip.textContent = 'No root'; chip.className = 'chip warn'; } });
+  Promise.all([shown, ready]).then(hideSplash, hideSplash);
   TABS.sort((a, b) => a.order - b.order);
   if (!THEMES[S.theme]) S.theme = 'Dusk';
   applyTheme();
