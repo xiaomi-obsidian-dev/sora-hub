@@ -47,7 +47,76 @@ stats() {
 	kv ctemp "$t"
 }
 
+inlist() {
+	for x in $2; do
+		[ "$x" = "$1" ] && return 0
+	done
+	return 1
+}
+
+wr() {
+	[ -w "$1" ] || return 1
+	printf '%s' "$2" > "$1" 2>/dev/null
+}
+
+get() {
+	for p in $CPU/cpufreq/policy*; do
+		n=${p##*policy}
+		kv "gov.$n" "$(rd $p/scaling_governor)"
+		kv "govs.$n" "$(rd $p/scaling_available_governors)"
+		kv "min.$n" "$(rd $p/scaling_min_freq)"
+		kv "max.$n" "$(rd $p/scaling_max_freq)"
+		kv "freqs.$n" "$(rd $p/scaling_available_frequencies)"
+	done
+}
+
+set1() {
+	k=$1
+	v=$2
+	case "$k" in
+	gov.*|min.*|max.*)
+		n=${k#*.}
+		case "$n" in ''|*[!0-9]*) return 1 ;; esac
+		p=$CPU/cpufreq/policy$n
+		[ -d "$p" ] || return 1
+		case "$k" in
+		gov.*)
+			inlist "$v" "$(rd $p/scaling_available_governors)" || return 1
+			wr $p/scaling_governor "$v"
+			;;
+		min.*)
+			inlist "$v" "$(rd $p/scaling_available_frequencies)" || return 1
+			wr $p/scaling_min_freq "$v"
+			;;
+		max.*)
+			inlist "$v" "$(rd $p/scaling_available_frequencies)" || return 1
+			wr $p/scaling_max_freq "$v"
+			;;
+		esac
+		;;
+	*)
+		return 1
+		;;
+	esac
+}
+
+set_all() {
+	rc=0
+	while [ $# -ge 2 ]; do
+		if set1 "$1" "$2"; then
+			kv "$1" ok
+		else
+			kv "$1" fail
+			rc=1
+		fi
+		shift 2
+	done
+	return $rc
+}
+
 case "$1" in
 stats) stats ;;
-*) echo "usage: ${0##*/} stats" >&2; exit 2 ;;
+get) get ;;
+set) shift; set_all "$@" ;;
+*) echo "usage: ${0##*/} stats|get|set key value..." >&2; exit 2 ;;
 esac

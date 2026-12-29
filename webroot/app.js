@@ -13,12 +13,16 @@ const THEMES = {
 const BASE = { hf: 'Sora, sans-serif', bf: 'Inter, sans-serif', cb: '0 solid transparent', cs: 'none', pat: 'none' };
 
 const INFO = {
+  profile: ['Profiles', 'Sets the CPU limits in one tap. Battery caps the top speeds to save power and heat. Balanced restores the full range. Speed also raises the lowest speed so the phone never ramps down too far.'],
+  gov: ['CPU governor', 'Decides how fast the CPU runs from moment to moment. Tap each option to read what it does. Applied to every core.'],
+  cpumax: ['Highest speed', 'The fastest this group of cores may run. Lower saves battery and heat, but heavy apps and games get slower.'],
   bg: ['Custom background', 'Pick any photo or wallpaper. Sora Hub scales it to cover the whole screen on any phone, centred and never stretched. Cards turn see-through so the picture shows behind them.'],
   dim: ['Dim', 'Darkens the picture, or lightens it on light themes, so text stays easy to read.'],
   blur: ['Blur', 'Softens the picture behind the cards, so busy wallpapers do not fight with the text.']
 };
 
 const ICON = {
+  Tune: 'M4 7h9M17 7h3M4 17h3M11 17h9M15 4.5a2.5 2.5 0 1 1 0 5a2.5 2.5 0 1 1 0-5M9 14.5a2.5 2.5 0 1 1 0 5a2.5 2.5 0 1 1 0-5',
   Home: 'M3 10.5 12 3l9 7.5V20a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z',
   info: 'M12 3a9 9 0 1 1 0 18a9 9 0 1 1 0-18M12 11v5M12 7.5v.01',
   About: 'M12 3a9 9 0 1 1 0 18a9 9 0 1 1 0-18M12 11v5M12 7.5v.01',
@@ -208,6 +212,107 @@ document.addEventListener('change', (e) => {
 ACT.theme = (el) => { S.theme = el.dataset.v; save(); applyTheme(); render(); };
 ACT.clearbg = () => { S.bgData = null; save(); applyTheme(); render(); };
 
+const GOV = {
+  sugov_ext: ['MediaTek\u2019s extended schedutil. Follows the load like schedutil and adds MediaTek\u2019s own power and boost hooks.', 'Default on this phone. Best balance.'],
+  schedutil: ['Follows the real load of each task using the scheduler\u2019s own numbers.', 'A clean, standard balance of speed and battery.'],
+  performance: ['Always runs at the highest allowed speed.', 'Benchmarks and short gaming sessions. Runs hot and drains fast.'],
+  powersave: ['Always runs at the lowest allowed speed.', 'Saving every bit of battery. Feels slow.'],
+  conservative: ['Raises speed slowly and drops it quickly.', 'Light use where battery matters more than snappiness.'],
+  ondemand: ['Jumps to full speed under load, then steps down.', 'Older behaviour; mostly for comparison.']
+};
+const TUNE = { cfg: null, busy: false };
+const SAFE = /^[A-Za-z0-9_.-]+$/;
+
+function policies(c) {
+  return Object.keys(c).filter((k) => /^gov\.\d+$/.test(k)).map((k) => +k.slice(4)).sort((a, b) => a - b);
+}
+
+function freqsOf(c, n) {
+  return (c['freqs.' + n] || '').split(/\s+/).filter(Boolean).map(Number).sort((a, b) => a - b);
+}
+
+function setHub(pairs) {
+  const args = [];
+  for (const [k, v] of pairs) {
+    if (!SAFE.test(k) || !SAFE.test(String(v))) return Promise.resolve(false);
+    args.push(k, String(v));
+  }
+  return hub('set ' + args.join(' ')).then((r) => {
+    if (r.errno !== 0) toast('Some settings could not be applied');
+    return r.errno === 0;
+  });
+}
+
+function tuneLoad() {
+  return hub('get').then((r) => { TUNE.cfg = r.errno === 0 ? parseKV(r.stdout) : {}; });
+}
+
+function profileOf(c) {
+  const ps = policies(c);
+  if (!ps.length) return null;
+  const st = ps.map((n) => { const f = freqsOf(c, n); return { max: +c['max.' + n] === f[f.length - 1], min: +c['min.' + n] === f[0], half: +c['min.' + n] > f[0] }; });
+  if (st.every((x) => x.max && x.min)) return 'Balanced';
+  if (st.every((x) => x.max && x.half)) return 'Speed';
+  if (st.every((x) => !x.max && x.min)) return 'Battery';
+  return null;
+}
+
+function nearest(f, target) {
+  return f.reduce((a, b) => Math.abs(b - target) < Math.abs(a - target) ? b : a, f[0]);
+}
+
+function tuneView() {
+  const c = TUNE.cfg;
+  if (!c) return '<section class="cd"><div class="mu">Reading current settings\u2026</div></section>';
+  const ps = policies(c);
+  if (!ps.length) return '<section class="cd"><h2 class="h2">CPU</h2><p class="mu sm">Sora Hub could not read the CPU settings. It needs root through KernelSU.</p></section>';
+  const prof = profileOf(c);
+  const pnames = ['Battery', 'Balanced', 'Speed'];
+  const govList = (c['govs.' + ps[0]] || '').split(/\s+/).filter(Boolean);
+  const govOpts = govList.map((g) => [g].concat(GOV[g] || ['', '']));
+  let out = '<section class="cd"><div class="hrow"><h2 class="h2">Profile</h2>' + infoBtn('profile', 'profiles') + '</div>' +
+    '<div class="opts" role="group" aria-label="Profile" style="grid-template-columns: repeat(3, minmax(0, 1fr)); margin-top: 6px">' +
+    pnames.map((n) => '<button class="opt" data-act="profile" data-v="' + n + '" aria-pressed="' + (n === prof) + '">' + n + '</button>').join('') + '</div>' +
+    (prof ? '' : '<div class="mu xs" style="margin-top: 8px">Custom settings</div>') + '</section>';
+  out += '<section class="cd stack"><h2 class="h2">CPU</h2>' + choiceGroup('gov', 'CPU governor', govOpts, c['gov.' + ps[0]]);
+  ps.forEach((n, i) => {
+    const f = freqsOf(c, n), cur = f.indexOf(+c['max.' + n]);
+    const label = (ps.length > 1 ? (i === ps.length - 1 ? 'Big' : (i === 0 ? 'Little' : 'Mid')) + ' cores' : 'Cores') + ' highest speed';
+    out += sliderRow('cpumax' + n, label, 0, f.length - 1, 1, cur < 0 ? f.length - 1 : cur, (x) => (f[x] / 1e6).toFixed(2) + ' GHz');
+    INFO['cpumax' + n] = INFO.cpumax;
+  });
+  return out + '</section>';
+}
+
+function tuneAfter() {
+  const c = TUNE.cfg;
+  if (!c) { tuneLoad().then(() => { if (TABS[S.tab].name === 'Tune') render(); }); return; }
+  policies(c).forEach((n) => {
+    const f = freqsOf(c, n), sl = SLIDE['cpumax' + n];
+    if (sl) sl.done = (x) => setHub([['max.' + n, f[x]]]).then(() => tuneLoad()).then(render);
+  });
+}
+
+ACT.pick = (el) => {
+  const k = el.dataset.k, v = el.dataset.v, c = TUNE.cfg;
+  if (k === 'gov' && c) setHub(policies(c).map((n) => ['gov.' + n, v])).then(() => tuneLoad()).then(render);
+};
+
+ACT.profile = (el) => {
+  const c = TUNE.cfg, v = el.dataset.v;
+  if (!c) return;
+  const pairs = [];
+  policies(c).forEach((n) => {
+    const f = freqsOf(c, n), top = f[f.length - 1];
+    pairs.push(['min.' + n, f[0]]);
+    pairs.push(['max.' + n, v === 'Battery' ? nearest(f, top * 0.75) : top]);
+    if (v === 'Speed') pairs.push(['min.' + n, nearest(f, top * 0.5)]);
+  });
+  setHub(pairs).then(() => tuneLoad()).then(render);
+};
+
+TABS.push({ order: 1, name: 'Tune', icon: ICON.Tune, view: tuneView, after: tuneAfter, leave: () => { TUNE.cfg = null; } });
+
 function aboutView() {
   const hasBg = !!(S.bgData || THEMES[S.theme].img);
   delete SLIDE.dim; delete SLIDE.blur;
@@ -320,14 +425,15 @@ function homeStart() {
 
 function homeStop() { clearInterval(HOME.timer); HOME.timer = null; }
 
-TABS.push({ name: 'Home', title: 'Sora <span class="ac">Hub</span>', icon: ICON.Home, view: homeView, after: homeStart, leave: homeStop });
+TABS.push({ order: 0, name: 'Home', title: 'Sora <span class="ac">Hub</span>', icon: ICON.Home, view: homeView, after: homeStart, leave: homeStop });
 
-TABS.push({ name: 'About', icon: ICON.About, view: aboutView, after: aboutAfter });
+TABS.push({ order: 9, name: 'About', icon: ICON.About, view: aboutView, after: aboutAfter });
 
 function boot() {
   const chip = document.getElementById('root-chip');
   if (!window.ksu) { chip.textContent = 'Open in KernelSU'; chip.className = 'chip warn'; }
   else sh('id -u').then((r) => { if (r.stdout.trim() !== '0') { chip.textContent = 'No root'; chip.className = 'chip warn'; } });
+  TABS.sort((a, b) => a.order - b.order);
   if (!THEMES[S.theme]) S.theme = 'Dusk';
   applyTheme();
   render();
