@@ -7,6 +7,8 @@ CPU=$R/sys/devices/system/cpu
 BAT=$R/sys/class/power_supply/battery
 USB=$R/sys/class/power_supply/usb
 GED=$R/sys/kernel/ged/hal
+BLK=$R/sys/block
+RA_OK="128 256 512 1024 2048"
 
 rd() {
 	[ -r "$1" ] && head -n 1 "$1" 2>/dev/null
@@ -68,6 +70,31 @@ get() {
 		kv "max.$n" "$(rd $p/scaling_max_freq)"
 		kv "freqs.$n" "$(rd $p/scaling_available_frequencies)"
 	done
+	for q in $BLK/sd*/queue $BLK/mmcblk[0-9]/queue; do
+		[ -r "$q/scheduler" ] || continue
+		d=${q%/queue}
+		d=${d##*/}
+		kv "io.$d" "$(rd $q/scheduler)"
+		kv "ra.$d" "$(rd $q/read_ahead_kb)"
+	done
+}
+
+io_all() {
+	n=0
+	for q in $BLK/sd*/queue $BLK/mmcblk[0-9]/queue; do
+		[ -r "$q/scheduler" ] || continue
+		case "$1" in
+		io)
+			inlist "$2" "$(tr -d '[]' < $q/scheduler)" || return 1
+			wr $q/scheduler "$2" || return 1
+			;;
+		ra)
+			wr $q/read_ahead_kb "$2" || return 1
+			;;
+		esac
+		n=$((n + 1))
+	done
+	[ $n -gt 0 ]
 }
 
 set1() {
@@ -93,6 +120,13 @@ set1() {
 			wr $p/scaling_max_freq "$v"
 			;;
 		esac
+		;;
+	io)
+		io_all io "$v"
+		;;
+	ra)
+		inlist "$v" "$RA_OK" || return 1
+		io_all ra "$v"
 		;;
 	*)
 		return 1

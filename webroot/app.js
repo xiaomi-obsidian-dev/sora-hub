@@ -14,6 +14,8 @@ const BASE = { hf: 'Sora, sans-serif', bf: 'Inter, sans-serif', cb: '0 solid tra
 
 const INFO = {
   profile: ['Profiles', 'Sets the CPU limits in one tap. Battery caps the top speeds to save power and heat. Balanced restores the full range. Speed also raises the lowest speed so the phone never ramps down too far.'],
+  io: ['I/O scheduler', 'Decides the order of storage reads and writes. mq-deadline is the default and a safe choice. kyber can stay smoother under heavy load. none skips scheduling and is for testing.'],
+  ra: ['Read-ahead', 'How much extra data is read from storage ahead of time. Bigger helps loading big files and games; smaller saves memory.'],
   gov: ['CPU governor', 'Decides how fast the CPU runs from moment to moment. Tap each option to read what it does. Applied to every core.'],
   cpumax: ['Highest speed', 'The fastest this group of cores may run. Lower saves battery and heat, but heavy apps and games get slower.'],
   bg: ['Custom background', 'Pick any photo or wallpaper. Sora Hub scales it to cover the whole screen on any phone, centred and never stretched. Cards turn see-through so the picture shows behind them.'],
@@ -220,7 +222,25 @@ const GOV = {
   conservative: ['Raises speed slowly and drops it quickly.', 'Light use where battery matters more than snappiness.'],
   ondemand: ['Jumps to full speed under load, then steps down.', 'Older behaviour; mostly for comparison.']
 };
+const IOS = {
+  'mq-deadline': ['Keeps requests mostly in order, but gives each a deadline so none waits too long. Reads get priority.', 'Default. Safe all-rounder.'],
+  kyber: ['Lightweight. Sets time targets for reads and writes and throttles whichever is causing delays.', 'Staying smooth while a big download or install runs in the background.'],
+  bfq: ['Shares storage time fairly between apps, like a queue with turns. Most work per request.', 'Keeping the UI responsive during heavy writes. Uses a bit more CPU.'],
+  none: ['No sorting; requests go straight to the storage chip, which has its own queue.', 'Benchmarks and testing.']
+};
+const RA = [128, 256, 512, 1024, 2048];
 const TUNE = { cfg: null, busy: false };
+
+function firstDev(c, pre) {
+  return Object.keys(c).filter((k) => k.startsWith(pre)).sort()[0];
+}
+
+function ioState(c) {
+  const k = firstDev(c, 'io.');
+  if (!k) return null;
+  const raw = c[k], m = raw.match(/\[([^\]]+)\]/);
+  return { cur: m ? m[1] : raw.trim(), list: raw.replace(/[[\]]/g, '').split(/\s+/).filter(Boolean), ra: +c['ra.' + k.slice(3)] };
+}
 const SAFE = /^[A-Za-z0-9_.-]+$/;
 
 function policies(c) {
@@ -281,7 +301,14 @@ function tuneView() {
     out += sliderRow('cpumax' + n, label, 0, f.length - 1, 1, cur < 0 ? f.length - 1 : cur, (x) => (f[x] / 1e6).toFixed(2) + ' GHz');
     INFO['cpumax' + n] = INFO.cpumax;
   });
-  return out + '</section>';
+  out += '</section>';
+  const io = ioState(c);
+  if (io) {
+    const ri = RA.indexOf(io.ra);
+    out += '<section class="cd stack"><h2 class="h2">Storage</h2>' + choiceGroup('io', 'I/O scheduler', io.list.map((g) => [g].concat(IOS[g] || ['', ''])), io.cur) +
+      sliderRow('ra', 'Read-ahead', 0, RA.length - 1, 1, ri < 0 ? 0 : ri, (x) => RA[x] + ' KB') + '</section>';
+  }
+  return out;
 }
 
 function tuneAfter() {
@@ -291,11 +318,14 @@ function tuneAfter() {
     const f = freqsOf(c, n), sl = SLIDE['cpumax' + n];
     if (sl) sl.done = (x) => setHub([['max.' + n, f[x]]]).then(() => tuneLoad()).then(render);
   });
+  if (SLIDE.ra) SLIDE.ra.done = (x) => setHub([['ra', RA[x]]]).then(() => tuneLoad()).then(render);
 }
 
 ACT.pick = (el) => {
   const k = el.dataset.k, v = el.dataset.v, c = TUNE.cfg;
-  if (k === 'gov' && c) setHub(policies(c).map((n) => ['gov.' + n, v])).then(() => tuneLoad()).then(render);
+  if (!c) return;
+  if (k === 'gov') setHub(policies(c).map((n) => ['gov.' + n, v])).then(() => tuneLoad()).then(render);
+  if (k === 'io') setHub([['io', v]]).then(() => tuneLoad()).then(render);
 };
 
 ACT.profile = (el) => {
