@@ -36,6 +36,7 @@ const INFO = {
 const ICON = {
   Battery: 'M7 5h8a2 2 0 0 1 2 2v1h1.5v8H17v1a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2zM8 9v6M11 9v6',
   Tune: 'M4 7h9M17 7h3M4 17h3M11 17h9M15 4.5a2.5 2.5 0 1 1 0 5a2.5 2.5 0 1 1 0-5M9 14.5a2.5 2.5 0 1 1 0 5a2.5 2.5 0 1 1 0-5',
+  Root: 'M12 3 4 6v5c0 5 3.4 8.6 8 10c4.6-1.4 8-5 8-10V6zM9 12l2 2 4-4',
   Home: 'M3 10.5 12 3l9 7.5V20a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z',
   info: 'M12 3a9 9 0 1 1 0 18a9 9 0 1 1 0-18M12 11v5M12 7.5v.01',
   About: 'M12 3a9 9 0 1 1 0 18a9 9 0 1 1 0-18M12 11v5M12 7.5v.01',
@@ -404,6 +405,76 @@ ACT.profile = (el) => {
 };
 
 TABS.push({ order: 1, name: 'Tune', icon: ICON.Tune, view: tuneView, after: tuneAfter, leave: () => { TUNE.cfg = null; } });
+
+const ROOT = { info: null, apps: null, allow: null, q: '', sys: false };
+
+function bridge(fn, args) {
+  return new Promise((res) => {
+    const n = 'sorahub_cb_' + Date.now() + '_' + seq++;
+    window[n] = (...r) => { delete window[n]; res(r); };
+    try { fn(...args, n); } catch (e) { delete window[n]; res([-1, '']); }
+  });
+}
+function ctl(args) { return bridge((...a) => sora.ctl(...a), [args]); }
+
+function rootLoad() {
+  return ctl('info').then(([code, out]) => {
+    ROOT.info = code === 0 ? parseKV(out.replace(/ /g, '=')) : {};
+    if (!(num(ROOT.info.flags) & 2)) return;
+    return Promise.all([ctl('list'), ROOT.apps ? [ROOT.apps] : bridge((...a) => sora.apps(...a), [])]).then(([[lc, lo], [apps]]) => {
+      ROOT.allow = new Set(lc === 0 ? lo.split('\n').filter(Boolean).map(Number) : []);
+      ROOT.apps = (apps || []).filter((a) => a.pkg !== 'com.ripp3r.sorahub').sort((a, b) => a.label.localeCompare(b.label));
+    });
+  });
+}
+
+function rootRow(a) {
+  const id = 'su-' + a.uid + '-' + esc(a.pkg).replace(/\./g, '_');
+  return '<div class="row" data-q="' + esc((a.label + ' ' + a.pkg).toLowerCase()) + '"' + (a.system ? ' data-sys="1"' : '') + '><span class="rl" id="' + id + '">' + esc(a.label) +
+    '<span class="rs">' + esc(a.pkg) + '</span></span><button class="sw" role="switch" aria-checked="' + ROOT.allow.has(a.uid) + '" aria-labelledby="' + id +
+    '" data-act="su" data-uid="' + a.uid + '" data-pkg="' + esc(a.pkg) + '"><i></i></button></div>';
+}
+
+function rootView() {
+  const i = ROOT.info;
+  if (!i) return '<section class="cd"><div class="mu">Looking for KernelSU\u2026</div></section>';
+  if (i.version === undefined) return '<section class="cd"><h2 class="h2">KernelSU not found</h2><p class="mu sm">This kernel has no KernelSU, so apps cannot be given superuser.</p></section>';
+  const mgr = (num(i.flags) & 2) !== 0;
+  let out = '<section class="cd"><div class="hrow"><h2 class="h2">KernelSU</h2><span class="chip' + (mgr ? '' : ' warn') + '">' + (mgr ? 'Manager' : 'Not manager') + '</span></div>' +
+    '<div class="mu sm" style="margin-top: 6px">Version ' + esc(i.version) + '</div></section>';
+  if (!mgr) return out + '<section class="cd"><p class="mu sm">KernelSU found, but this kernel does not trust Sora Hub as its manager. Install a Sora kernel, or uninstall the KernelSU app so the kernel picks Sora Hub.</p></section>';
+  if (!ROOT.apps) return out + '<section class="cd"><div class="mu">Reading apps\u2026</div></section>';
+  return out + '<section class="cd stack"><h2 class="h2">Superuser</h2><input id="su-q" class="q" type="search" placeholder="Search apps" aria-label="Search apps" value="' + esc(ROOT.q) + '">' +
+    '<div class="row"><span class="rl" id="t-susys">Show system apps</span><button class="sw" role="switch" aria-checked="' + ROOT.sys + '" aria-labelledby="t-susys" data-act="susys"><i></i></button></div>' +
+    '<div id="su-list">' + ROOT.apps.map(rootRow).join('') + '</div></section>';
+}
+
+function rootFilter() {
+  const q = ROOT.q.trim().toLowerCase();
+  document.querySelectorAll('#su-list .row').forEach((r) => {
+    r.hidden = (!!r.dataset.sys && !ROOT.sys) || (!!q && !r.dataset.q.includes(q));
+  });
+}
+
+function rootAfter() {
+  if (!ROOT.info) { rootLoad().then(() => { if (TABS[S.tab].name === 'Root') render(); }); return; }
+  const q = document.getElementById('su-q');
+  if (q) { q.addEventListener('input', () => { ROOT.q = q.value; rootFilter(); }); rootFilter(); }
+}
+
+ACT.susys = (el) => { ROOT.sys = !ROOT.sys; el.setAttribute('aria-checked', String(ROOT.sys)); rootFilter(); };
+ACT.su = (el) => {
+  const on = el.getAttribute('aria-checked') !== 'true', uid = +el.dataset.uid;
+  el.disabled = true;
+  ctl('set ' + uid + ' ' + el.dataset.pkg + ' ' + (on ? 1 : 0)).then(([code]) => {
+    el.disabled = false;
+    if (code !== 0) { toast('KernelSU refused the change'); return; }
+    if (on) ROOT.allow.add(uid); else ROOT.allow.delete(uid);
+    document.querySelectorAll('[data-act="su"][data-uid="' + uid + '"]').forEach((b) => b.setAttribute('aria-checked', String(on)));
+  });
+};
+
+if (window.sora) TABS.push({ order: 2, name: 'Root', icon: ICON.Root, view: rootView, after: rootAfter, leave: () => { ROOT.info = null; } });
 
 const FCC = [500, 1000, 1500, 2000, 2500, 3000, 4000, 5000, 0];
 const BATT = { cfg: null, live: null };
