@@ -23,6 +23,8 @@ backend script (`sorahub.sh`):
 - Reapplying saved settings at boot
 - KernelSU detection and a superuser list for granting root to apps
   (standalone app)
+- Module manager: install module zips with a live log, enable, disable and
+  remove modules (installing needs the standalone app)
 - Themes and custom backgrounds
 
 ## Build

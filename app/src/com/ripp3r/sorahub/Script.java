@@ -7,11 +7,13 @@ package com.ripp3r.sorahub;
 
 import android.content.Context;
 
+import java.io.BufferedReader;
 import java.io.ByteArrayOutputStream;
 import java.io.File;
 import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
+import java.io.InputStreamReader;
 import java.io.OutputStream;
 import java.nio.charset.StandardCharsets;
 
@@ -65,8 +67,43 @@ final class Script {
         return ok;
     }
 
+    interface Line {
+        void on(String s);
+    }
+
+    static String ksud(Context ctx) {
+        return new File(ctx.getApplicationInfo().nativeLibraryDir, "libksud.so").getAbsolutePath();
+    }
+
+    static int stream(String cmd, Line line) {
+        final Process p;
+        try {
+            p = start(cmd + " 2>&1");
+        } catch (IOException e) {
+            line.on("sh: " + e.getMessage());
+            return -1;
+        }
+        try {
+            p.getOutputStream().close();
+            try (BufferedReader r = new BufferedReader(new InputStreamReader(p.getInputStream(), StandardCharsets.UTF_8))) {
+                String s;
+                while ((s = r.readLine()) != null) {
+                    line.on(s);
+                }
+            }
+            return p.waitFor();
+        } catch (IOException e) {
+            p.destroy();
+            return -1;
+        } catch (InterruptedException e) {
+            p.destroy();
+            Thread.currentThread().interrupt();
+            return -1;
+        }
+    }
+
     static void installKsud(Context ctx) {
-        String k = new File(ctx.getApplicationInfo().nativeLibraryDir, "libksud.so").getAbsolutePath();
+        String k = ksud(ctx);
         run("[ \"$(/data/adb/ksud -V 2>/dev/null)\" = \"$(" + k + " -V)\" ] || " + k + " install");
     }
 

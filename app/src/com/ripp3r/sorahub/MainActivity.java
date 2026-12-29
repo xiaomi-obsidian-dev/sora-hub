@@ -26,8 +26,11 @@ import org.json.JSONArray;
 import org.json.JSONException;
 import org.json.JSONObject;
 
+import java.io.File;
+import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
+import java.io.OutputStream;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.regex.Pattern;
@@ -38,10 +41,12 @@ public class MainActivity extends Activity {
     private static final Pattern CALLBACK = Pattern.compile("[A-Za-z0-9_]+");
     private static final Pattern ARGS = Pattern.compile("[A-Za-z0-9_.]+( [A-Za-z0-9_.]+){0,3}");
     private static final int PICK = 1;
+    private static final int FLASH = 2;
 
     private final ExecutorService worker = Executors.newSingleThreadExecutor();
     private WebView web;
     private ValueCallback<Uri[]> pending;
+    private String flashCallback;
 
     @Override
     protected void onCreate(Bundle state) {
@@ -84,6 +89,17 @@ public class MainActivity extends Activity {
 
     @Override
     protected void onActivityResult(int request, int result, Intent data) {
+        if (request == FLASH && flashCallback != null) {
+            String cb = flashCallback;
+            flashCallback = null;
+            Uri uri = result == RESULT_OK && data != null ? data.getData() : null;
+            if (uri == null) {
+                reply(cb, "'done',-2");
+                return;
+            }
+            worker.execute(() -> flash(uri, cb));
+            return;
+        }
         if (request == PICK && pending != null) {
             pending.onReceiveValue(WebChromeClient.FileChooserParams.parseResult(result, data));
             pending = null;
@@ -170,7 +186,53 @@ public class MainActivity extends Activity {
         });
     }
 
+    private void flash(Uri uri, String cb) {
+        File zip = new File(getCacheDir(), "module.zip");
+        reply(cb, "'line'," + JSONObject.quote("- Copying " + uri.getLastPathSegment()));
+        try (InputStream in = getContentResolver().openInputStream(uri);
+                OutputStream out = new FileOutputStream(zip)) {
+            if (in == null) {
+                throw new IOException("cannot open file");
+            }
+            byte[] buf = new byte[65536];
+            int n;
+            while ((n = in.read(buf)) > 0) {
+                out.write(buf, 0, n);
+            }
+        } catch (IOException | SecurityException e) {
+            zip.delete();
+            reply(cb, "'line'," + JSONObject.quote("! " + e.getMessage()));
+            reply(cb, "'done',-1");
+            return;
+        }
+        int code = Script.stream(Script.ksud(this) + " module install " + zip.getAbsolutePath(),
+                (s) -> reply(cb, "'line'," + JSONObject.quote(s)));
+        zip.delete();
+        reply(cb, "'done'," + code);
+    }
+
     private class Sora {
+        @JavascriptInterface
+        public void flash(String callback) {
+            if (callback == null || !CALLBACK.matcher(callback).matches()) {
+                return;
+            }
+            runOnUiThread(() -> {
+                if (flashCallback != null) {
+                    return;
+                }
+                Intent i = new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*")
+                        .putExtra(Intent.EXTRA_MIME_TYPES, new String[] {"application/zip", "application/x-zip-compressed"});
+                flashCallback = callback;
+                try {
+                    startActivityForResult(i, FLASH);
+                } catch (android.content.ActivityNotFoundException e) {
+                    flashCallback = null;
+                    reply(callback, "'done',-1");
+                }
+            });
+        }
+
         @JavascriptInterface
         public void ctl(String args, String callback) {
             if (args == null || callback == null || !CALLBACK.matcher(callback).matches()

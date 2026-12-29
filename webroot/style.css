@@ -96,3 +96,7 @@ button:focus-visible, .sl:focus-visible, a:focus-visible { outline: 2px solid va
 .q { width: 100%; height: 44px; padding: 0 14px; border-radius: 12px; border: 1px solid var(--ln); background: transparent; outline: none; }
 .q:focus { border-color: var(--ac); }
 .row[hidden] { display: none; }
+.term { margin: 0; padding: 12px; max-height: 300px; overflow: auto; border-radius: 12px; background: rgba(0, 0, 0, .35); font: 12px/1.5 ui-monospace, monospace; white-space: pre-wrap; word-break: break-word; }
+.mod + .mod { border-top: 1px solid var(--ln); padding-top: 8px; }
+.mrow { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; justify-content: flex-end; margin: 6px 0 4px; }
+.btn.sm { height: 34px; padding: 0 14px; font-size: 13px; width: auto; flex: none; }

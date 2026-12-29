@@ -36,6 +36,7 @@ const INFO = {
 const ICON = {
   Battery: 'M7 5h8a2 2 0 0 1 2 2v1h1.5v8H17v1a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2zM8 9v6M11 9v6',
   Tune: 'M4 7h9M17 7h3M4 17h3M11 17h9M15 4.5a2.5 2.5 0 1 1 0 5a2.5 2.5 0 1 1 0-5M9 14.5a2.5 2.5 0 1 1 0 5a2.5 2.5 0 1 1 0-5',
+  Modules: 'M4 7.5 12 3l8 4.5v9L12 21l-8-4.5zM4 7.5l8 4.5 8-4.5M12 12v9',
   Root: 'M12 3 4 6v5c0 5 3.4 8.6 8 10c4.6-1.4 8-5 8-10V6zM9 12l2 2 4-4',
   Home: 'M3 10.5 12 3l9 7.5V20a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z',
   info: 'M12 3a9 9 0 1 1 0 18a9 9 0 1 1 0-18M12 11v5M12 7.5v.01',
@@ -475,6 +476,89 @@ ACT.su = (el) => {
 };
 
 if (window.sora) TABS.push({ order: 2, name: 'Root', icon: ICON.Root, view: rootView, after: rootAfter, leave: () => { ROOT.info = null; } });
+
+const KSUD = '/data/adb/ksud';
+const MODID = /^[a-zA-Z][a-zA-Z0-9._-]+$/;
+const MODS = { list: null, log: null, busy: false, reboot: false };
+
+function modsLoad() {
+  return sh(KSUD + ' module list').then((r) => {
+    let l = false;
+    if (r.errno === 0) { try { l = JSON.parse(r.stdout); } catch (e) { l = false; } }
+    MODS.list = Array.isArray(l) ? l.filter((m) => MODID.test(m.id || '')) : false;
+    if (MODS.list && MODS.list.some((m) => m.update === 'true' || m.remove === 'true')) MODS.reboot = true;
+  });
+}
+
+function modRow(m) {
+  const on = m.enabled === 'true', gone = m.remove === 'true', id = 'm-' + esc(m.id).replace(/\./g, '_');
+  const sub = [m.version, m.author ? 'by ' + m.author : ''].filter(Boolean).join(' \u00B7 ');
+  return '<div class="mod"><div class="row"><span class="rl" id="' + id + '">' + esc(m.name || m.id) + '<span class="rs">' + esc(sub) + '</span></span>' +
+    '<button class="sw" role="switch" aria-checked="' + on + '" aria-labelledby="' + id + '" data-act="modsw" data-id="' + esc(m.id) + '"' + (gone ? ' disabled' : '') + '><i></i></button></div>' +
+    (m.description ? '<p class="mu sm">' + esc(m.description) + '</p>' : '') +
+    '<div class="mrow">' + (m.update === 'true' ? '<span class="chip">Updated, reboot to apply</span>' : '') + (gone ? '<span class="chip warn">Removed after reboot</span>' : '') +
+    '<button class="btn ghost sm" data-act="modrm" data-id="' + esc(m.id) + '" data-undo="' + gone + '">' + (gone ? 'Keep' : 'Remove') + '</button></div></div>';
+}
+
+function modsView() {
+  if (MODS.list === null) return '<section class="cd"><div class="mu">Reading modules\u2026</div></section>';
+  if (MODS.list === false) return '<section class="cd"><h2 class="h2">Modules</h2><p class="mu sm">KernelSU\u2019s ksud was not found, or Sora Hub has no root.</p></section>';
+  let out = '';
+  if (window.sora) {
+    out += '<section class="cd stack"><h2 class="h2">Install module</h2><button class="btn" data-act="flash"' + (MODS.busy ? ' disabled' : '') + '>' + (MODS.busy ? 'Installing\u2026' : 'Install from file') + '</button>' +
+      (MODS.log ? '<pre id="m-log" class="term" aria-live="polite">' + esc(MODS.log.join('\n')) + '</pre>' : '') + '</section>';
+  }
+  if (MODS.reboot && !MODS.busy) out += '<section class="cd"><div class="hrow"><span class="mu sm">Reboot to apply module changes.</span><button class="btn sm" data-act="reboot" style="flex: none">Reboot</button></div></section>';
+  out += '<section class="cd stack"><h2 class="h2">Installed</h2>' + (MODS.list.length ? MODS.list.map(modRow).join('') : '<p class="mu sm">No modules installed.</p>') + '</section>';
+  return out;
+}
+
+function modsAfter() {
+  if (MODS.list === null) { modsLoad().then(() => { if (TABS[S.tab].name === 'Modules') render(); }); return; }
+  const pre = document.getElementById('m-log');
+  if (pre) pre.scrollTop = pre.scrollHeight;
+}
+
+ACT.flash = () => {
+  if (MODS.busy || !window.sora) return;
+  MODS.busy = true; MODS.log = []; render();
+  const n = 'sorahub_flash_' + Date.now() + '_' + seq++;
+  window[n] = (kind, v) => {
+    if (kind === 'line') {
+      MODS.log.push(v);
+      const pre = document.getElementById('m-log');
+      if (pre) { pre.textContent += (pre.textContent ? '\n' : '') + v; pre.scrollTop = pre.scrollHeight; }
+      return;
+    }
+    delete window[n];
+    MODS.busy = false;
+    if (v === -2) MODS.log = null;
+    else { MODS.log.push(v === 0 ? '- Done' : '! Failed with code ' + v); if (v === 0) MODS.reboot = true; }
+    modsLoad().then(() => { if (TABS[S.tab].name === 'Modules') render(); });
+  };
+  sora.flash(n);
+};
+ACT.modsw = (el) => {
+  const id = el.dataset.id, on = el.getAttribute('aria-checked') !== 'true';
+  if (!MODID.test(id)) return;
+  el.disabled = true;
+  sh(KSUD + ' module ' + (on ? 'enable ' : 'disable ') + id).then((r) => {
+    if (r.errno !== 0) toast('Could not change ' + id);
+    else MODS.reboot = true;
+    return modsLoad();
+  }).then(render);
+};
+ACT.modrm = (el) => {
+  const id = el.dataset.id;
+  if (!MODID.test(id)) return;
+  sh(KSUD + ' module ' + (el.dataset.undo === 'true' ? 'undo-uninstall ' : 'uninstall ') + id).then((r) => {
+    if (r.errno !== 0) toast('Could not change ' + id);
+    return modsLoad();
+  }).then(render);
+};
+ACT.reboot = () => { sh('/system/bin/svc power reboot || /system/bin/reboot'); };
+
+TABS.push({ order: 4, name: 'Modules', icon: ICON.Modules, view: modsView, after: modsAfter, leave: () => { if (!MODS.busy) MODS.list = null; } });
 
 const FCC = [500, 1000, 1500, 2000, 2500, 3000, 4000, 5000, 0];
 const BATT = { cfg: null, live: null };
