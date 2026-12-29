@@ -1,11 +1,80 @@
 # Sora Hub
 
-Companion app for the Sora kernel on the Redmi Note 14 Pro 4G (obsidian).
-It is a KernelSU module with a WebUI: install the zip in the KernelSU manager
-and open it from the module list.
+Kernel manager for the Sora kernel on the Redmi Note 14 Pro 4G (obsidian).
+
+Sora Hub comes in two forms that share the same interface (`webroot/`) and
+backend script (`sorahub.sh`):
+
+- **Standalone app** (`app/`): an Android app that the Sora kernel trusts as
+  its KernelSU manager. It gets root from the kernel directly and can grant or
+  revoke superuser for other apps.
+- **KernelSU module** (`build.sh`): a module with a WebUI, for use with any
+  KernelSU manager.
+
+## Features
+
+- Live dashboard: battery power, CPU and GPU clocks and load, memory, zRAM,
+  temperature and thermal caps
+- CPU governor, speed limits and profiles
+- I/O scheduler and read-ahead, zRAM size and algorithm, swappiness
+- TCP congestion control
+- Charging limit, charge current cap, pause charging, battery care and
+  overnight charging
+- Reapplying saved settings at boot
+- KernelSU detection and a superuser list for granting root to apps
+  (standalone app)
+- Themes and custom backgrounds
 
 ## Build
 
+Module zip:
+
     ./build.sh
 
-The flashable zip is written to `out/`.
+Standalone app (uses the AOSP prebuilts in `~/os/prebuilts` by default; every
+tool path can be overridden, see `app/build.sh`):
+
+    SORAHUB_KEYSTORE=/path/sorahub.jks SORAHUB_KEYPASS=/path/sorahub.pass ./app/build.sh
+
+The app must be signed with APK Signature Scheme v2 only, using the release
+key the kernel trusts. KernelSU rejects other signing blocks and certificates
+larger than 1024 bytes, so the key is EC P-256.
+
+Both outputs are written to `out/`.
+
+## CI
+
+`.github/workflows/build.yml` checks the scripts and builds the module on every
+push and pull request. With the repository secrets `SORAHUB_KEYSTORE_B64`
+(the keystore, base64-encoded) and `SORAHUB_KEYPASS` (its password) set, it
+also builds and signs the app. Pushing a `v*` tag publishes both as a release.
+
+## Credits
+
+Sora Hub is written from scratch. These projects are what it builds on or
+talks to, and what was taken from each:
+
+- [KernelSU](https://github.com/tiann/KernelSU) by weishu (tiann) and
+  contributors
+  - The kernel side of Sora (KernelSU v3.3.2, GPL-2.0) is what the app talks
+    to. `app/jni/soractl.c` is our own code: its structures and command
+    numbers were written to match KernelSU's userspace interface headers
+    (`uapi/supercall.h`, `uapi/app_profile.h`, GPL-2.0 WITH
+    Linux-syscall-note) and were checked against them.
+    No KernelSU code is copied into this repository.
+  - The way the kernel recognises its manager (package name plus the v2
+    signing certificate) is KernelSU's. The Sora kernel adds Sora Hub as a
+    second trusted manager in its own tree.
+  - The module format and the WebUI JavaScript API (`ksu.exec`, `ksu.toast`,
+    `ksu.moduleInfo`) are KernelSU's. The standalone app provides the same API
+    so one `webroot/` runs in both forms.
+- [SUSFS](https://gitlab.com/simonpunk/susfs4ksu) by simonpunk, built into the
+  Sora kernel for root hiding. Sora Hub does not use it directly.
+- [POX Kernel Manager](https://github.com/POX-project/pox-kernel-manager):
+  the idea of a kernel manager app for a custom kernel. No code was taken.
+- AOSP build tools (aapt2, d8, zipalign, apksigner, clang) build the app. None
+  of them are bundled.
+
+## License
+
+Apache-2.0, see `LICENSE`.
