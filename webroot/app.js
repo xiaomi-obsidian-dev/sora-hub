@@ -189,7 +189,11 @@ function goTab(i) {
   document.querySelectorAll('#pill button').forEach((b, j) => { if (j === i) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current'); });
   const t = TABS[i];
   document.getElementById('title').innerHTML = t.title || esc(t.name);
-  document.getElementById('view').innerHTML = t.view();
+  const v = document.getElementById('view');
+  v.innerHTML = t.view();
+  v.classList.remove('in');
+  void v.offsetWidth;
+  v.classList.add('in');
   window.scrollTo(0, 0);
   if (t.after) t.after();
 }

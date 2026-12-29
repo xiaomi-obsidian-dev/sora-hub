@@ -86,7 +86,10 @@ button:focus-visible, .sl:focus-visible, a:focus-visible { outline: 2px solid va
 .sheet .btn { width: 100%; margin-top: 20px; }
 @keyframes up { from { transform: translateY(100%); } }
 @keyframes fade { from { opacity: 0; } }
+@keyframes rise { from { opacity: 0; transform: translateY(10px); } }
+#view.in { animation: rise .3s cubic-bezier(.2,.9,.3,1); }
 @media (prefers-reduced-motion: reduce) {
   .sw, .sw i, .pill i, .pill button, .opt, #app { transition: none; }
+  #view.in { animation: none; }
   .scrim, .sheet { animation: none; }
 }
