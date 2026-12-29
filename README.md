@@ -27,6 +27,9 @@ backend script (`sorahub.sh`):
   remove modules (installing needs the standalone app)
 - Themes, custom backgrounds and solid, frosted or liquid glass card styles
 - Update notice in the app when a new build is published
+- Sora kernel updates: download a new build, check it against the release,
+  then flash it with Sora Hub (after backing up boot and system_dlkm) or save
+  it to Downloads; any AnyKernel3 zip can also be flashed from the Modules tab
 
 ## Build
 
