@@ -5,13 +5,16 @@
 set -euo pipefail
 
 cd "$(dirname "$0")/.."
-P=${PREBUILTS:-$HOME/os/prebuilts}
-BT=${BUILD_TOOLS:-$P/sdk/tools/linux/bin}
-JAR=${ANDROID_JAR:-$P/sdk/current/public/android.jar}
-D8_JAR=${D8_JAR:-$P/r8/r8.jar}
-SIGNER_JAR=${SIGNER_JAR:-$P/sdk/tools/linux/lib/apksigner.jar}
-CLANG=${CLANG:-$P/clang/host/linux-x86/clang-r547379/bin/clang}
-export PATH=$P/jdk/jdk21/linux-x86/bin:$PATH
+SDK=${ANDROID_HOME:-${ANDROID_SDK_ROOT:-}}
+BT=${BUILD_TOOLS:-$(ls -d "$SDK"/build-tools/*/ 2>/dev/null | sort -V | tail -n 1)}
+BT=${BT%/}
+JAR=${ANDROID_JAR:-$SDK/platforms/android-34/android.jar}
+D8_JAR=${D8_JAR:-$BT/lib/d8.jar}
+SIGNER_JAR=${SIGNER_JAR:-$BT/lib/apksigner.jar}
+CLANG=${CLANG:-${ANDROID_NDK_HOME:-}/toolchains/llvm/prebuilt/linux-x86_64/bin/clang}
+for f in "$BT/aapt2" "$BT/zipalign" "$JAR" "$D8_JAR" "$SIGNER_JAR" "$CLANG"; do
+	[ -e "$f" ] || { echo "missing $f: set ANDROID_HOME and ANDROID_NDK_HOME" >&2; exit 1; }
+done
 
 : "${SORAHUB_KEYSTORE:?set SORAHUB_KEYSTORE to the release keystore}"
 : "${SORAHUB_KEYPASS:?set SORAHUB_KEYPASS to a file holding the keystore password}"

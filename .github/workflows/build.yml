@@ -45,12 +45,8 @@ jobs:
           umask 077
           echo "$KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/sorahub.jks"
           printf '%s' "$KEYPASS" > "$RUNNER_TEMP/sorahub.pass"
-          BT="$ANDROID_HOME/build-tools/36.0.0"
-          BUILD_TOOLS="$BT" \
-          ANDROID_JAR="$ANDROID_HOME/platforms/android-34/android.jar" \
-          D8_JAR="$BT/lib/d8.jar" \
-          SIGNER_JAR="$BT/lib/apksigner.jar" \
-          CLANG="$ANDROID_NDK_LATEST_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin/clang" \
+          BUILD_TOOLS="$ANDROID_HOME/build-tools/36.0.0" \
+          ANDROID_NDK_HOME="$ANDROID_NDK_LATEST_HOME" \
           SORAHUB_KEYSTORE="$RUNNER_TEMP/sorahub.jks" \
           SORAHUB_KEYPASS="$RUNNER_TEMP/sorahub.pass" \
           ./app/build.sh

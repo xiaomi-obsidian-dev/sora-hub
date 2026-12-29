@@ -31,10 +31,15 @@ Module zip:
 
     ./build.sh
 
-Standalone app (uses the AOSP prebuilts in `~/os/prebuilts` by default; every
-tool path can be overridden, see `app/build.sh`):
+Standalone app. It needs a JDK (17 or newer), the Android SDK with
+`platforms;android-34` and a recent `build-tools`, and the Android NDK:
 
+    export ANDROID_HOME=/path/to/android-sdk
+    export ANDROID_NDK_HOME=/path/to/android-ndk
     SORAHUB_KEYSTORE=/path/sorahub.jks SORAHUB_KEYPASS=/path/sorahub.pass ./app/build.sh
+
+Each tool path can also be set on its own (`BUILD_TOOLS`, `ANDROID_JAR`,
+`D8_JAR`, `SIGNER_JAR`, `CLANG`), see `app/build.sh`.
 
 The app must be signed with APK Signature Scheme v2 only, using the release
 key the kernel trusts. KernelSU rejects other signing blocks and certificates
