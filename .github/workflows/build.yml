@@ -1,0 +1,70 @@
+name: build
+
+on:
+  push:
+    branches: ['**']
+    tags: ['v*']
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    env:
+      HAVE_KEY: ${{ secrets.SORAHUB_KEYSTORE_B64 != '' }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - name: Check scripts
+        run: |
+          for f in sorahub.sh service.sh build.sh; do sh -n "$f"; done
+          bash -n app/build.sh
+          node --check webroot/app.js
+
+      - name: Build module
+        run: ./build.sh
+
+      - name: Install Android SDK parts
+        if: env.HAVE_KEY == 'true'
+        run: yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-34" "build-tools;36.0.0" > /dev/null
+
+      - name: Build app
+        if: env.HAVE_KEY == 'true'
+        env:
+          KEYSTORE_B64: ${{ secrets.SORAHUB_KEYSTORE_B64 }}
+          KEYPASS: ${{ secrets.SORAHUB_KEYPASS }}
+        run: |
+          umask 077
+          echo "$KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/sorahub.jks"
+          printf '%s' "$KEYPASS" > "$RUNNER_TEMP/sorahub.pass"
+          BT="$ANDROID_HOME/build-tools/36.0.0"
+          BUILD_TOOLS="$BT" \
+          ANDROID_JAR="$ANDROID_HOME/platforms/android-34/android.jar" \
+          D8_JAR="$BT/lib/d8.jar" \
+          SIGNER_JAR="$BT/lib/apksigner.jar" \
+          CLANG="$ANDROID_NDK_LATEST_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin/clang" \
+          SORAHUB_KEYSTORE="$RUNNER_TEMP/sorahub.jks" \
+          SORAHUB_KEYPASS="$RUNNER_TEMP/sorahub.pass" \
+          ./app/build.sh
+          rm -f "$RUNNER_TEMP/sorahub.jks" "$RUNNER_TEMP/sorahub.pass"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: sora-hub
+          path: |
+            out/*.zip
+            out/*.apk
+
+      - name: Release
+        if: startsWith(github.ref, 'refs/tags/v')
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create "$GITHUB_REF_NAME" out/*.zip out/*.apk --title "Sora Hub $GITHUB_REF_NAME" --generate-notes
