@@ -282,10 +282,46 @@ set_all() {
 	return $rc
 }
 
+kflash() {
+	z=$1
+	[ -f "$z" ] || { say "! Kernel zip not found"; return 1; }
+	[ "$(getprop ro.product.device)" = obsidian ] || { say "! This phone is not a Redmi Note 14 Pro 4G (obsidian)"; return 1; }
+	t=$R/data/local/tmp/sorahub-kernel
+	rm -rf "$t"
+	mkdir -p "$t" && unzip -o -q "$z" META-INF/com/google/android/update-binary -d "$t" 2>/dev/null
+	[ -f "$t/META-INF/com/google/android/update-binary" ] || { rm -rf "$t"; say "! Not a flashable kernel zip"; return 1; }
+	s=$(getprop ro.boot.slot_suffix)
+	b=$R/sdcard/Download/SoraHub/backup/$(date +%Y%m%d-%H%M%S)
+	mkdir -p "$b" || { say "! Cannot create $b"; return 1; }
+	: > "$b/SHA256SUMS"
+	say "- Backing up the current kernel to $b"
+	for p in $R/dev/block/by-name/boot$s $R/dev/block/mapper/system_dlkm$s; do
+		n=${p##*/}
+		[ -e "$p" ] || { rm -rf "$t"; say "! $p not found"; return 1; }
+		dd if="$p" of="$b/$n.img" bs=1048576 2>/dev/null || { rm -rf "$t"; say "! Backing up $n failed"; return 1; }
+		h=$(sha256sum < "$p")
+		[ "$(sha256sum < "$b/$n.img")" = "$h" ] || { rm -rf "$t"; say "! Backup of $n does not match the partition"; return 1; }
+		say "${h%% *}  $n.img" >> "$b/SHA256SUMS"
+		say "  $n: ${h%% *}"
+	done
+	say "- Running the kernel installer"
+	{ sh "$t/META-INF/com/google/android/update-binary" 3 1 "$z" 2>&1; say "rc=$?" > "$t/rc"; } | while IFS= read -r l; do
+		case "$l" in
+		ui_print) ;;
+		"ui_print "*) say "${l#ui_print }" ;;
+		*) say "$l" ;;
+		esac
+	done
+	rc=$(cat "$t/rc" 2>/dev/null)
+	rm -rf "$t"
+	[ "$rc" = rc=0 ]
+}
+
 case "$1" in
 stats) stats ;;
 get) get ;;
 set) shift; set_all "$@" ;;
 boot) boot ;;
-*) echo "usage: ${0##*/} stats|get|set key value...|boot" >&2; exit 2 ;;
+kflash) kflash "$2" ;;
+*) echo "usage: ${0##*/} stats|get|set key value...|boot|kflash zip" >&2; exit 2 ;;
 esac
