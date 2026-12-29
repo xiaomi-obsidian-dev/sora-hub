@@ -20,6 +20,7 @@ const INFO = {
   zs: ['zRAM size', 'The most memory zRAM may hold before compressing. Bigger keeps more apps in the background. Applying it briefly empties zRAM.'],
   swap: ['Swappiness', 'How eagerly Android moves idle app memory into compressed zRAM. Higher keeps more apps open in the background. Lower can feel snappier but apps reload more often.'],
   tcp: ['TCP congestion control', 'Decides how fast data is sent over the network and how it reacts when the connection gets busy.'],
+  keep: ['Keep after reboot', 'Android resets these settings every time the phone restarts. With this on, Sora Hub applies your last choices again about ten seconds after boot. If a setting ever causes trouble, disable Sora Hub in KernelSU and restart.'],
   gov: ['CPU governor', 'Decides how fast the CPU runs from moment to moment. Tap each option to read what it does. Applied to every core.'],
   cpumax: ['Highest speed', 'The fastest this group of cores may run. Lower saves battery and heat, but heavy apps and games get slower.'],
   bg: ['Custom background', 'Pick any photo or wallpaper. Sora Hub scales it to cover the whole screen on any phone, centred and never stretched. Cards turn see-through so the picture shows behind them.'],
@@ -343,6 +344,7 @@ function tuneView() {
     out += '</section>';
   }
   if (c.tcps) out += '<section class="cd stack"><h2 class="h2">Network</h2>' + choiceGroup('tcp', 'TCP congestion control', c.tcps.split(/\s+/).filter(Boolean).map((g) => [g].concat(TCPS[g] || ['', ''])), c.tcp) + '</section>';
+  out += '<section class="cd">' + toggleRow('keep', 'Keep after reboot', 'Apply these settings again at boot', c.keep === '1') + '</section>';
   return out;
 }
 
@@ -365,6 +367,15 @@ ACT.pick = (el) => {
   if (k === 'zalg') { const z = zState(c); if (z && v !== z.cur) zramApply(v, Math.min(z.maxGb, Math.max(1, z.gb))); }
   if (k === 'tcp') setHub([['tcp', v]]).then(() => tuneLoad()).then(render);
   if (k === 'io') setHub([['io', v]]).then(() => tuneLoad()).then(render);
+};
+
+ACT.flip = (el) => {
+  const k = el.dataset.k, on = el.getAttribute('aria-checked') !== 'true';
+  if (k === 'keep') {
+    el.setAttribute('aria-checked', String(on));
+    firstUse(k, on);
+    setHub([['keep', on ? 1 : 0]]).then(() => tuneLoad()).then(render);
+  }
 };
 
 ACT.profile = (el) => {

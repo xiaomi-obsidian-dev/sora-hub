@@ -13,6 +13,8 @@ Z=$BLK/zram0
 ZDEV=${ZDEV:-/dev/block/zram0}
 VM=$R/proc/sys/vm
 NET=$R/proc/sys/net/ipv4
+DATA=$R/data/adb/sora-hub
+CONF=$DATA/settings.conf
 
 rd() {
 	[ -r "$1" ] && head -n 1 "$1" 2>/dev/null
@@ -88,6 +90,7 @@ get() {
 	kv swap "$(rd $VM/swappiness)"
 	kv tcp "$(rd $NET/tcp_congestion_control)"
 	kv tcps "$(rd $NET/tcp_available_congestion_control)"
+	[ -e "$DATA/keep" ] && kv keep 1 || kv keep 0
 	kv memkb "$(awk '/^MemTotal:/ { print $2 }' $R/proc/meminfo 2>/dev/null)"
 }
 
@@ -176,10 +179,33 @@ set1() {
 	esac
 }
 
+remember() {
+	mkdir -p "$DATA" || return
+	{ grep -v "^$1 " "$CONF" 2>/dev/null; printf '%s %s\n' "$1" "$2"; } > "$CONF.tmp" && mv "$CONF.tmp" "$CONF"
+}
+
+keep() {
+	mkdir -p "$DATA" || return 1
+	case "$1" in
+	1) : > "$DATA/keep" ;;
+	0) rm -f "$DATA/keep" ;;
+	*) return 1 ;;
+	esac
+}
+
+boot() {
+	[ -e "$DATA/keep" ] && [ -r "$CONF" ] || return 0
+	set -- $(cat "$CONF")
+	SAVE=0 set_all "$@" > "$DATA/boot.log" 2>&1
+}
+
 set_all() {
 	rc=0
 	while [ $# -ge 2 ]; do
-		if set1 "$1" "$2"; then
+		if [ "$1" = keep ]; then
+			keep "$2" && kv keep ok || { kv keep fail; rc=1; }
+		elif set1 "$1" "$2"; then
+			[ "${SAVE:-1}" = 1 ] && remember "$1" "$2"
 			kv "$1" ok
 		else
 			kv "$1" fail
@@ -194,5 +220,6 @@ case "$1" in
 stats) stats ;;
 get) get ;;
 set) shift; set_all "$@" ;;
-*) echo "usage: ${0##*/} stats|get|set key value..." >&2; exit 2 ;;
+boot) boot ;;
+*) echo "usage: ${0##*/} stats|get|set key value...|boot" >&2; exit 2 ;;
 esac
