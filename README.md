@@ -25,7 +25,7 @@ backend script (`sorahub.sh`):
   (standalone app)
 - Module manager: install module zips with a live log, enable, disable and
   remove modules (installing needs the standalone app)
-- Themes and custom backgrounds
+- Themes, custom backgrounds and solid, frosted or liquid glass card styles
 
 ## Build
 

@@ -71,7 +71,12 @@ const store = {
   set(p) { try { localStorage.setItem('sorahub', JSON.stringify(p)); return true; } catch (e) { return false; } }
 };
 
-const S = Object.assign({ tab: 0, theme: 'Dusk', dim: 30, blur: 0, bgData: null, seen: {} }, store.get());
+const S = Object.assign({ tab: 0, theme: 'Dusk', glass: 'Frosted', dim: 30, blur: 0, bgData: null, seen: {} }, store.get());
+const GLASS = {
+  Solid: 'Opaque cards, no blur.',
+  Frosted: 'Soft frosted cards that blur what is behind them.',
+  Liquid: 'Clear glass with bright edges and a light blur.'
+};
 S.tab = 0;
 const TABS = [];
 const ACT = {};
@@ -124,7 +129,10 @@ function applyTheme() {
   const T = Object.assign({}, BASE, THEMES[S.theme] || THEMES.Dusk);
   const src = S.bgData || T.img || null;
   const vars = Object.assign({}, T, { sfs: T.sf, bd: 'none' });
-  if (src) Object.assign(vars, { sf: rgba(T.sf, S.bgData ? 0.72 : 0.8), sf2: rgba(T.sf2, 0.8), bd: 'blur(14px) saturate(1.2)' });
+  if (!GLASS[S.glass]) S.glass = 'Frosted';
+  if (S.glass === 'Frosted' && src) Object.assign(vars, { sf: rgba(T.sf, S.bgData ? 0.72 : 0.8), sf2: rgba(T.sf2, 0.8), bd: 'blur(14px) saturate(1.2)' });
+  if (S.glass === 'Liquid') Object.assign(vars, { sf: rgba(T.sf, src ? 0.16 : 0.5), sf2: rgba(T.sf2, src ? 0.3 : 0.6), bd: 'blur(5px) saturate(1.7) brightness(1.05)' });
+  document.documentElement.dataset.glass = S.glass.toLowerCase();
   const root = document.documentElement.style;
   ['bg', 'sf', 'sf2', 'sfs', 'ln', 'tx', 'mu', 'ac', 'on', 'acs', 'act', 'wm', 'wmb', 'gd', 'gdb', 'hf', 'bf', 'cb', 'cs', 'pat', 'bd'].forEach((k) => root.setProperty('--' + k, vars[k]));
   const img = document.getElementById('bg-img'), dim = document.getElementById('bg-dim');
@@ -232,6 +240,7 @@ document.addEventListener('change', (e) => {
 });
 
 ACT.theme = (el) => { S.theme = el.dataset.v; save(); applyTheme(); render(); };
+ACT.glass = (el) => { if (!GLASS[el.dataset.v]) return; S.glass = el.dataset.v; save(); applyTheme(); render(); };
 ACT.clearbg = () => { S.bgData = null; save(); applyTheme(); render(); };
 
 const GOV = {
@@ -610,6 +619,9 @@ function aboutView() {
     '<section class="cd"><h2 class="h2">Theme</h2><div class="themes">' +
     Object.keys(THEMES).map((n) => '<button class="th" data-act="theme" data-v="' + n + '" aria-pressed="' + (n === S.theme) + '"><span style="background: ' + THEMES[n].bg + '"><i style="background: ' + THEMES[n].sw + '"></i></span>' + n + '</button>').join('') +
     '</div></section>' +
+    '<section class="cd stack"><h2 class="h2">Card style</h2><div class="opts" role="group" aria-label="Card style" style="grid-template-columns: repeat(3, minmax(0, 1fr))">' +
+    Object.keys(GLASS).map((n) => '<button class="opt" data-act="glass" data-v="' + n + '" aria-pressed="' + (n === S.glass) + '">' + (n === 'Liquid' ? 'Liquid glass' : n === 'Frosted' ? 'Frosted glass' : n) + '</button>').join('') +
+    '</div><div class="mu sm">' + esc(GLASS[S.glass]) + '</div></section>' +
     '<section class="cd stack"><div class="hrow"><h2 class="h2">Background</h2>' + infoBtn('bg', 'custom background') + '</div>' +
     '<div class="mu sm" style="margin-top: -6px">Any picture, fitted to your screen automatically</div><div class="btns">' +
     '<label class="btn fb">' + svg(ICON.image, 18) + (S.bgData ? 'Change image' : 'Choose image') + '<input id="bg-file" type="file" accept="image/*" aria-label="Choose background image"></label>' +
