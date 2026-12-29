@@ -511,9 +511,10 @@ function modRow(m) {
 }
 
 function modsView() {
-  if (MODS.list === null) return '<section class="cd"><div class="mu">Reading modules\u2026</div></section>';
-  if (MODS.list === false) return '<section class="cd"><h2 class="h2">Modules</h2><p class="mu sm">KernelSU\u2019s ksud was not found, or Sora Hub has no root.</p></section>';
-  let out = '';
+  const kc = window.sora ? kernModCard() : '';
+  if (MODS.list === null) return kc + '<section class="cd"><div class="mu">Reading modules\u2026</div></section>';
+  if (MODS.list === false) return kc + '<section class="cd"><h2 class="h2">Modules</h2><p class="mu sm">KernelSU\u2019s ksud was not found, or Sora Hub has no root.</p></section>';
+  let out = kc;
   if (window.sora) {
     out += '<section class="cd stack"><h2 class="h2">Install module</h2><button class="btn" data-act="flash"' + (MODS.busy ? ' disabled' : '') + '>' + (MODS.busy ? 'Installing\u2026' : 'Install from file') + '</button>' +
       (MODS.log ? (MODS.title ? '<div class="mu sm">' + esc(MODS.title) + '</div>' : '') + '<pre id="m-log" class="term" aria-live="polite">' + esc(MODS.log.join('\n')) + '</pre>' : '') + '</section>';
@@ -673,8 +674,96 @@ function checkUpdate() {
   });
 }
 
+const KERN = { info: null, dl: null, err: '', saved: '', log: null, busy: false, done: null };
+
+function kLog() {
+  if (!KERN.log) return '';
+  let out = '<pre id="k-log" class="term" aria-live="polite">' + esc(KERN.log.join('\n')) + '</pre>';
+  if (!KERN.busy && KERN.done === 0) out += '<div class="hrow"><span class="mu sm">Kernel installed. Reboot to start it.</span><button class="btn sm" data-act="reboot" style="flex: none">Reboot</button></div>';
+  return out;
+}
+
+function kernCard() {
+  const k = KERN.info;
+  if (!k) return '';
+  const notes = String(k.notes || '').split('\n').map((l) => l.replace(/^- /, '').trim()).filter(Boolean).slice(0, 4);
+  let body = '';
+  if (typeof KERN.dl === 'number') {
+    body = '<div class="mu sm">Downloading\u2026 ' + KERN.dl + '%</div><div style="height: 8px; border-radius: 4px; background: var(--ln)"><div style="width: ' + KERN.dl + '%; height: 100%; border-radius: 4px; background: var(--ac)"></div></div>';
+  } else if (KERN.dl === 'ok') {
+    if (!KERN.log) body = '<div class="mu sm">Downloaded and checked against the release. Install it now, or save the zip to flash it yourself.</div>' +
+      '<div class="btns"><button class="btn" data-act="kinst"' + (KERN.busy ? ' disabled' : '') + '>Install with Sora Hub</button><button class="btn ghost" data-act="ksave">Save to Downloads</button></div>';
+  } else {
+    body = '<button class="btn" data-act="kdl">' + svg(ICON.download, 18) + 'Download (' + (k.size / 1048576).toFixed(1) + ' MB)</button>';
+  }
+  return '<section class="cd hl stack" id="kern"><div class="hrow"><h2 class="h2">Kernel update</h2><span class="chip">' + esc(k.name) + '</span></div>' +
+    '<div class="mu sm">Running ' + esc(k.running) + '</div>' +
+    (notes.length ? '<div class="mu sm">' + notes.map(esc).join('<br>') + '</div>' : '') + body +
+    (KERN.err ? '<div class="sm" style="color: var(--wm)">' + esc(KERN.err) + '</div>' : '') +
+    (KERN.saved ? '<div class="mu sm">' + esc(KERN.saved) + '</div>' : '') + kLog() + '</section>';
+}
+
+function kernModCard() {
+  return '<section class="cd stack" id="kcard"><h2 class="h2">Kernel</h2><div class="mu sm">Flash an AnyKernel3 zip. Sora Hub first backs up boot and system_dlkm to Download/SoraHub/backup.</div>' +
+    '<button class="btn" data-act="kflash"' + (KERN.busy ? ' disabled' : '') + '>' + (KERN.busy ? 'Flashing\u2026' : 'Flash kernel zip') + '</button>' + kLog() + '</section>';
+}
+
+function kRefresh() {
+  const a = document.getElementById('kern'), b = document.getElementById('kcard');
+  if (a) a.outerHTML = kernCard();
+  if (b) b.outerHTML = kernModCard();
+  const pre = document.getElementById('k-log');
+  if (pre) pre.scrollTop = pre.scrollHeight;
+}
+
+function kStream(start) {
+  if (KERN.busy || !window.sora) return;
+  KERN.busy = true; KERN.log = []; KERN.done = null; kRefresh();
+  const n = 'sorahub_kern_' + Date.now() + '_' + seq++;
+  window[n] = (kind, v) => {
+    if (kind === 'line') {
+      KERN.log.push(v);
+      const pre = document.getElementById('k-log');
+      if (pre) { pre.textContent += (pre.textContent ? '\n' : '') + v; pre.scrollTop = pre.scrollHeight; }
+      return;
+    }
+    delete window[n];
+    KERN.busy = false; KERN.done = v;
+    if (v === -2) KERN.log = null;
+    else KERN.log.push(v === 0 ? '- Done' : '! Failed with code ' + v);
+    kRefresh();
+  };
+  start(n);
+}
+
+ACT.kdl = () => {
+  if (!window.sora || typeof KERN.dl === 'number' || KERN.dl === 'ok') return;
+  KERN.dl = 0; KERN.err = ''; kRefresh();
+  const n = 'sorahub_kdl_' + Date.now() + '_' + seq++;
+  window[n] = (kind, v) => {
+    if (kind === 'progress') { KERN.dl = v; kRefresh(); return; }
+    delete window[n];
+    if (kind === 'done') KERN.dl = 'ok';
+    else { KERN.dl = null; KERN.err = 'Download failed: ' + v; }
+    kRefresh();
+  };
+  sora.kernelDownload(n);
+};
+ACT.kinst = () => kStream((n) => sora.kernelInstall(n));
+ACT.kflash = () => kStream((n) => sora.kernelFlash(n));
+ACT.ksave = () => bridge((cb) => sora.kernelSave(cb), []).then(([c, p]) => { KERN.saved = c === 0 ? 'Saved to ' + p : 'Saving to Downloads failed.'; kRefresh(); });
+
+function checkKernel() {
+  if (!window.sora || !sora.kernelUpdate) return;
+  bridge((cb) => sora.kernelUpdate(cb), []).then(([k]) => {
+    if (!k || !k.name) return;
+    KERN.info = k;
+    if (TABS[S.tab].name === 'Home' && !document.getElementById('kern')) document.getElementById('view').insertAdjacentHTML('afterbegin', kernCard());
+  });
+}
+
 function homeView() {
-  return updCard() + '<section class="cd"><div style="display: flex; align-items: center; gap: 18px">' +
+  return kernCard() + updCard() + '<section class="cd"><div style="display: flex; align-items: center; gap: 18px">' +
     '<svg width="120" height="120" viewBox="0 0 124 124" role="img" aria-labelledby="h-cap"><circle cx="62" cy="62" r="52" fill="none" stroke-width="12" style="stroke: var(--ln)"></circle>' +
     '<circle id="h-ring" cx="62" cy="62" r="52" fill="none" stroke-width="12" stroke-linecap="round" stroke-dasharray="0 326.7" stroke-opacity="0" transform="rotate(-90 62 62)" style="stroke: var(--ac); transition: stroke-dasharray .6s"></circle>' +
     '<text id="h-cap" x="62" y="62" text-anchor="middle" font-size="28" font-weight="600" style="fill: var(--tx); font-family: var(--hf)">' + dash + '</text>' +
@@ -771,6 +860,7 @@ function boot() {
   applyTheme();
   render();
   checkUpdate();
+  checkKernel();
 }
 
 boot();
